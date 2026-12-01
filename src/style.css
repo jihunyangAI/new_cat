@@ -638,3 +638,48 @@ body {
     transform: scale(1.3);
   }
 }
+
+/* ---- 목욕 ---- */
+
+.care-btn[hidden] {
+  display: none;
+}
+
+.tool[data-tool='sponge']::after {
+  content: '🧽';
+  font-size: 34px;
+  left: -20px;
+  top: -26px;
+}
+
+.tool[data-tool='shower']::after {
+  content: '🚿';
+  font-size: 38px;
+  left: -22px;
+  top: -44px;
+}
+
+.bath-bar {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 12px;
+  width: 96px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgb(27 23 20 / 0.6);
+  overflow: hidden;
+  direction: ltr;
+  z-index: 3;
+}
+
+.bath-bar[hidden] {
+  display: none;
+}
+
+.bath-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: #9fd6ee;
+  transition: width 0.2s;
+}

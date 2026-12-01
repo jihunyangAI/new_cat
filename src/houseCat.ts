@@ -35,6 +35,8 @@ const SPRITE_OF: Record<Act, SpriteId> = {
   beg: 'sit',
   pet: 'sit',
   toy: 'play',
+  bath: 'sit',
+  shake: 'sit',
 }
 
 /** 몸 폭 (집 그림 한 변 대비). 앉은 모습은 앞에서 본 폭이라 걷는 옆모습보다 좁다 */
@@ -51,7 +53,7 @@ const BODY: Record<SpriteId, number> = {
 }
 
 /** 머리 위 말풍선 (지금 하는 일) */
-const BUBBLE: Partial<Record<Act, string>> = { sleep: '💤', window: '🐦', play: '🧶', toy: '🧶', beg: '🍚', pet: '💗' }
+const BUBBLE: Partial<Record<Act, string>> = { sleep: '💤', window: '🐦', play: '🧶', toy: '🧶', beg: '🍚', pet: '💗', bath: '🛁' }
 
 export function createHouseCat(parent: HTMLElement) {
   const el = document.createElement('div')

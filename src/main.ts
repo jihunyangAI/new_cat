@@ -5,9 +5,33 @@ import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
 import { createHouseCat } from './houseCat'
 import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
-import { SOUNDS, play, setMuted, suspendAudio, unlockAudio } from './sound'
+import { Loop, SOUNDS, play, setMuted, suspendAudio, unlockAudio } from './sound'
 import { ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
-import { advance, call, feed, giveTreat, giveWater, initCat, needsAt, pet, reviveCat, startToy, stopToy, whereNow, type Cat, type Needs, type Toy } from './sim'
+import {
+  advance,
+  bathing,
+  call,
+  feed,
+  giveTreat,
+  giveWater,
+  initCat,
+  needsAt,
+  pet,
+  reviveCat,
+  rinseBath,
+  scrubBath,
+  startBath,
+  startToy,
+  stopBath,
+  stopToy,
+  tubPlace,
+  whereNow,
+  type Cat,
+  type Needs,
+  type Toy,
+} from './sim'
+import { createFx } from './fx'
+import type { Place } from './house'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
 // ---- 상태 ----
@@ -83,6 +107,9 @@ const roomImg = el('img', 'room-img', roomBoard)
 roomImg.alt = ''
 roomImg.draggable = false
 const roomCanvas = el('canvas', 'room-canvas', roomBoard)
+// 거품과 물줄기 (진주 위에 그린다)
+const fxCanvas = el('canvas', 'room-canvas', roomBoard)
+const fx = createFx(fxCanvas)
 const videoHolder = el('div', 'video-holder', app)
 videoHolder.setAttribute('aria-hidden', 'true')
 const roomCat = createRoomCat(roomCanvas, videoHolder)
@@ -144,8 +171,8 @@ const title = el('div', 'bar-title', bar)
 
 // 돌봄 버튼 (new_plan.md 5장)
 const careRow = el('div', 'care', bar)
-type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush'
-const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮' }
+type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush' | 'bath'
+const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮', bath: '🛁' }
 const careButtons = {} as Record<CareId, HTMLButtonElement>
 for (const id of Object.keys(CARE_ICON) as CareId[]) {
   const b = el('button', 'care-btn', careRow)
@@ -253,13 +280,22 @@ function showRoom(id: RoomId) {
 
 // ---- 돌보기 (new_plan.md 5장) ----
 
-/** 지금 손에 든 것: 장난감이나 빗 */
-let mode: Toy | 'brush' | null = null
+/** 지금 손에 든 것: 장난감, 빗, 목욕 도구 */
+type Mode = Toy | 'brush' | 'bath' | null
+let mode: Mode = null
 const tool = el('div', 'tool', roomView)
 tool.hidden = true
 const toast = el('div', 'toast', roomView)
 toast.hidden = true
 let toastTimer = 0
+/** 목욕 진행 막대 (거품 → 헹굼) */
+const bathBar = el('div', 'bath-bar', roomView)
+bathBar.hidden = true
+const bathFill = el('i', '', bathBar)
+
+function isToy(m: Mode): m is Toy {
+  return m === 'feather' || m === 'laser' || m === 'ball'
+}
 
 function showToast(text: string, ms = 2200) {
   toast.textContent = text
@@ -268,29 +304,37 @@ function showToast(text: string, ms = 2200) {
   toastTimer = window.setTimeout(() => (toast.hidden = true), ms)
 }
 
-function setMode(next: Toy | 'brush' | null) {
+function setMode(next: Mode) {
   mode = next
   tool.hidden = true
-  tool.dataset.tool = next ?? ''
+  tool.dataset.tool = next === 'bath' ? 'sponge' : (next ?? '')
   roomView.dataset.mode = next ?? ''
-  careButtons.play.classList.toggle('is-on', next !== null && next !== 'brush')
+  careButtons.play.classList.toggle('is-on', isToy(next))
   careButtons.brush.classList.toggle('is-on', next === 'brush')
+  careButtons.bath.classList.toggle('is-on', next === 'bath')
+  bathBar.hidden = next !== 'bath'
+  if (next !== 'bath') void shower.setVolume(0)
   drawCareLabels()
 }
 
+/** 하던 놀이나 목욕을 끝낸다 */
+function endMode() {
+  const now = gameNow()
+  if (isToy(mode)) cat = stopToy(cat, now)
+  if (mode === 'bath') cat = stopBath(cat, now)
+  setMode(null)
+}
+
 function beginToy(toy: Toy) {
+  endMode()
   const r = startToy(cat, gameNow(), viewRoom, toy)
   cat = r.cat
   if (r.reply === 'asleep') return showToast(t('toast.sleeping'))
   if (r.reply === 'tired') return showToast(t('toast.tired'))
+  if (r.reply !== 'ok') return
   follow = true
   setMode(toy)
   showToast(t('hint.toy'))
-}
-
-function endToy() {
-  cat = stopToy(cat, gameNow())
-  setMode(null)
 }
 
 careButtons.food.addEventListener('click', () => {
@@ -303,21 +347,68 @@ careButtons.water.addEventListener('click', () => {
   showToast(t('toast.bowlWater'))
 })
 careButtons.treat.addEventListener('click', () => {
-  if (mode && mode !== 'brush') endToy()
+  endMode()
   cat = giveTreat(cat, gameNow(), viewRoom)
   follow = true
 })
 careButtons.play.addEventListener('click', () => {
-  if (mode && mode !== 'brush') return endToy()
+  if (isToy(mode)) return endMode()
   toyMenu.hidden = !toyMenu.hidden
 })
 careButtons.brush.addEventListener('click', () => {
   toyMenu.hidden = true
   if (mode === 'brush') return setMode(null)
-  if (mode) endToy()
+  endMode()
   setMode('brush')
   showToast(t('hint.brush'))
 })
+
+// 목욕 (new_plan.md 5.1): 욕조가 있는 방이 있어야 한다.
+// 확인용: 주소에 ?bath=1 을 붙이면 욕실 그림 없이 진주 방 바닥에서 해 볼 수 있다.
+const bathAt: Place | null = tubPlace() ?? (params.has('bath') ? { room: 'r1', x: 0.52, y: 0.82, spot: 'floor-c' } : null)
+careButtons.bath.hidden = bathAt === null
+const shower = new Loop('amb-rain')
+let bathPhase: 'go' | 'soap' | 'rinse' = 'go'
+careButtons.bath.addEventListener('click', () => {
+  toyMenu.hidden = true
+  if (mode === 'bath') return endMode()
+  endMode()
+  const r = startBath(cat, gameNow(), bathAt)
+  cat = r.cat
+  if (r.reply === 'asleep') return showToast(t('toast.sleeping'))
+  if (r.reply !== 'ok') return
+  follow = true
+  bathPhase = 'go'
+  fx.clear()
+  setMode('bath')
+})
+
+/** 목욕의 단계가 바뀌면 안내와 도구를 바꾼다. 목욕이 끝났으면 도구를 내려놓는다 */
+function drawBath() {
+  if (mode !== 'bath') return
+  if (!bathing(cat)) {
+    // 한참 기다리다 진주가 스스로 나갔다
+    fx.clear()
+    return setMode(null)
+  }
+  if (cat.act === 'shake') {
+    // 다 헹궜다 (또는 그만뒀다): 몸을 턴다
+    fx.burst(roomCat.body())
+    if (needsAt(cat, gameNow()).clean > 0.98) showToast(t('toast.bathDone'))
+    return setMode(null)
+  }
+  const b = cat.bath
+  const phase = !b ? 'go' : b.soap < 1 ? 'soap' : 'rinse'
+  bathFill.style.width = `${b ? (b.soap * 50 + b.rinse * 50).toFixed(0) : 0}%`
+  if (phase === bathPhase) return
+  bathPhase = phase
+  tool.dataset.tool = phase === 'rinse' ? 'shower' : 'sponge'
+  if (phase === 'soap') {
+    showToast(t('hint.bathSoap'), 3500)
+    if (audioOpen) void play('grumble', { volume: 0.5 })
+  }
+  if (phase === 'rinse') showToast(t('hint.bathRinse'), 3500)
+}
 
 /** 화면의 점 → 방 그림 위의 점 (CSS px와 비율) */
 function boardPoint(e: PointerEvent) {
@@ -330,6 +421,7 @@ function boardPoint(e: PointerEvent) {
 let pressed = false
 let lastStrokeAt = 0
 let lastSwishAt = 0
+let lastWashAt = 0
 
 /** 쓰다듬기나 빗질 한 번 */
 function stroke() {
@@ -345,12 +437,33 @@ function stroke() {
   }
 }
 
+/** 목욕 중 누른 채 움직일 때: 거품 단계면 문지르기, 헹굼 단계면 물 뿌리기 */
+function wash(e: PointerEvent) {
+  const body = roomCat.body()
+  if (cat.act !== 'bath' || !cat.bath || !body) return
+  const ts = performance.now()
+  if (ts - lastWashAt < 70) return
+  lastWashAt = ts
+  const p = boardPoint(e)
+  const now = gameNow()
+  if (cat.bath.soap < 1) {
+    if (!roomCat.hit(p.x, p.y)) return
+    fx.addFoam((p.x - body.x) / body.w, (p.y - body.y) / body.h)
+    cat = scrubBath(cat, now, 0.016)
+  } else {
+    // 샤워기는 진주 위쪽에서 뿌려야 물이 닿는다
+    const over = p.x > body.x - 20 && p.x < body.x + body.w + 20 && p.y < body.y + body.h
+    fx.spray(p.x, p.y, over ? body : null)
+    if (over) cat = rinseBath(cat, now, 0.012)
+  }
+}
+
 function moveTool(e: PointerEvent) {
   if (!mode) return
   const v = roomView.getBoundingClientRect()
   tool.hidden = false
   tool.style.transform = `translate(${e.clientX - v.left}px, ${e.clientY - v.top}px)`
-  if (mode === 'brush') return
+  if (!isToy(mode)) return
   const p = boardPoint(e)
   const w = whereNow(cat, gameNow())
   if (w.room === viewRoom) roomCat.lookAt(p.fx, cat.walk?.dest.x ?? cat.place.x)
@@ -361,13 +474,21 @@ function moveTool(e: PointerEvent) {
   }
 }
 
+/** 샤워기 물소리: 헹굼 단계에서 누르고 있는 동안만 */
+function drawShowerSound() {
+  const on = pressed && mode === 'bath' && cat.act === 'bath' && (cat.bath?.soap ?? 0) >= 1
+  if (audioOpen) void shower.setVolume(on ? 0.4 : 0)
+}
+
 roomView.addEventListener('pointerdown', (e) => {
   if (e.target instanceof HTMLButtonElement) return
   toyMenu.hidden = true
   pressed = true
   moveTool(e)
+  drawShowerSound()
+  if (isToy(mode)) return
+  if (mode === 'bath') return wash(e)
   const p = boardPoint(e)
-  if (mode && mode !== 'brush') return
   if (roomCat.hit(p.x, p.y)) return stroke()
   if (mode === 'brush') return
   // 바닥을 누르면 진주를 그리로 부른다
@@ -383,13 +504,15 @@ roomView.addEventListener('pointerdown', (e) => {
 })
 roomView.addEventListener('pointermove', (e) => {
   moveTool(e)
-  if (!pressed || (mode && mode !== 'brush')) return
+  if (!pressed || isToy(mode)) return
+  if (mode === 'bath') return wash(e)
   const p = boardPoint(e)
   if (roomCat.hit(p.x, p.y)) stroke()
 })
 for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
   roomView.addEventListener(type, (e) => {
     pressed = false
+    drawShowerSound()
     // 손가락을 떼면 도구를 숨긴다 (마우스는 방 화면을 벗어날 때만)
     if (e.pointerType !== 'mouse' || type === 'pointerleave') tool.hidden = true
   })
@@ -408,17 +531,17 @@ function drawMeters() {
   careButtons.food.style.setProperty('--level', String(cat.bowl.food))
   careButtons.water.style.setProperty('--level', String(cat.bowl.water))
   // 진주가 지쳐서 놀이를 그만뒀으면 장난감을 내려놓는다
-  if (mode && mode !== 'brush' && cat.act !== 'toy' && cat.walk?.then !== 'toy') setMode(null)
+  if (isToy(mode) && cat.act !== 'toy' && cat.walk?.then !== 'toy') setMode(null)
 }
 
 function drawCareLabels() {
-  const toyOn = mode !== null && mode !== 'brush'
   const label: Record<CareId, string> = {
     food: t('care.food'),
     water: t('care.water'),
     treat: t('care.treat'),
-    play: toyOn ? t('care.done') : t('care.play'),
+    play: isToy(mode) ? t('care.done') : t('care.play'),
     brush: mode === 'brush' ? t('care.done') : t('care.brush'),
+    bath: mode === 'bath' ? t('care.done') : t('care.bath'),
   }
   for (const id of Object.keys(careButtons) as CareId[]) {
     careButtons[id].querySelector('.care-label')!.textContent = label[id]
@@ -465,6 +588,8 @@ function tick(ts: number) {
   if (follow && w.room !== viewRoom) showRoom(w.room)
   const pos = roomCat.draw(cat, now, viewRoom, ts)
   maybeMeow(ts, cat.act !== 'sleep', w.room === viewRoom)
+  drawBath()
+  fx.draw(roomCat.body(), ts)
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (Math.abs(want - focusY) > 0.002) {
@@ -535,6 +660,7 @@ function placeRoom() {
   const top = Math.min(0, Math.max(viewH - imgH, viewH / 2 - focusY * imgH))
   roomBoard.style.transform = `translateY(${top}px)`
   roomCat.resize(roomView.clientWidth, imgH)
+  fx.resize(roomView.clientWidth, imgH)
 }
 
 new ResizeObserver(placeRoom).observe(roomView)

@@ -121,6 +121,13 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a062-knead', w: 1.5, surfaces: ['soft'] },
   ],
   treat: [{ id: 'a032-churu', w: 1 }],
+  // 목욕: 뚱한 얼굴로 참는다
+  bath: [
+    { id: 'a070-sulk', w: 4 },
+    { id: 'a072-tail-thump', w: 2 },
+    { id: 'a012-stare', w: 1 },
+  ],
+  shake: [{ id: 'a010-shake', w: 1 }],
   // 장난감 놀이는 TOY_CLIPS에서 고른다 (장난감이 정해지지 않았을 때만 이것을 쓴다)
   toy: [{ id: 'a034-butt-wiggle', w: 1 }],
 }

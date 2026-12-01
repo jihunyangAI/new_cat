@@ -303,6 +303,10 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       const pad = 10
       return x > catRect.x - pad && x < catRect.x + catRect.w + pad && y > catRect.y - pad && y < catRect.y + catRect.h + pad
     },
+    /** 지금 화면에 보이는 진주의 몸 영역 (방 그림 기준 CSS px). 안 보이면 null */
+    body(): Rect | null {
+      return catRect
+    },
     /** 장난감이 있는 곳 (방 그림 기준 가로 비율) */
     lookAt(x: number, catX: number) {
       lookLeft = x < catX

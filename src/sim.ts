@@ -9,7 +9,7 @@ import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
 /** 가만히 하는 일. eat~toy는 돌봄과 관련된 일 */
-export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play' | 'eat' | 'drink' | 'beg' | 'pet' | 'treat' | 'toy'
+export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play' | 'eat' | 'drink' | 'beg' | 'pet' | 'treat' | 'toy' | 'bath' | 'shake'
 export type Act = StillAct | 'walk' | 'run'
 export type Toy = 'feather' | 'laser' | 'ball'
 
@@ -51,6 +51,8 @@ export interface Cat {
   toy?: Toy
   /** 쓰다듬는 대신 빗질 중 */
   brush?: boolean
+  /** 목욕 중: 거품을 낸 정도와 헹군 정도 (0 ~ 1) */
+  bath?: { soap: number; rinse: number }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
   begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
@@ -76,6 +78,9 @@ const TREAT_MS = 9 * SEC
 const PET_MS = 6 * SEC
 /** 장난감 놀이는 이만큼 하면 지친다 */
 const TOY_MS = 45 * SEC
+/** 욕조에서 이만큼 기다리면 스스로 나온다 */
+const BATH_MS = 3 * MIN
+const SHAKE_MS = 5 * SEC
 
 type Surface = Spot['surface'] | 'open'
 
@@ -127,6 +132,10 @@ function rates(cat: Cat): Needs {
     case 'groom':
       r.clean = 1 / (3 * HOUR)
       break
+    case 'bath':
+      // 목욕은 싫다
+      r.fun = -1 / (12 * MIN)
+      break
   }
   return r
 }
@@ -171,6 +180,10 @@ function duration(act: StillAct, slot: LightSlot, rng: Rng): number {
       return TREAT_MS
     case 'toy':
       return TOY_MS
+    case 'bath':
+      return BATH_MS
+    case 'shake':
+      return SHAKE_MS
   }
 }
 
@@ -288,6 +301,8 @@ function next(cat: Cat, t: number): Cat {
         ms = duration('beg', slot, rng)
         here.begAt = t
       }
+    } else if (then === 'bath') {
+      here.bath = { soap: 0, rinse: 0 }
     } else if (then === 'drink') {
       if (cat.bowl.water > 0.05) here.bowl = { ...cat.bowl, water: Math.max(0, cat.bowl.water - 0.2) }
       else then = 'sit'
@@ -305,6 +320,11 @@ function next(cat: Cat, t: number): Cat {
     const rested = needs.energy > 0.97 && slot !== 'late'
     if (!starving && !rested && rng() < 0.9 * (1 - ENERGY[slot])) return doing(base, 'sleep', duration('sleep', slot, rng))
   }
+
+  // 욕조에서 한참 기다렸다: 스스로 나온다
+  if (cat.act === 'bath') return leaveBath(cat, t, seed)
+  // 몸을 털고 나면 한동안 그루밍
+  if (cat.act === 'shake') return doing(base, 'groom', between(rng, 40, 70) * SEC)
 
   // 놀다 지쳤다
   if (cat.act === 'toy') return doing(base, rng() < 0.5 ? 'loaf' : 'groom', duration('loaf', slot, rng) / 3)
@@ -344,6 +364,13 @@ function next(cat: Cat, t: number): Cat {
   }
   const then = pickAct(surfaceOf(dest), e, needs, rng)
   return going(base, dest, run, then, duration(then, slot, rng))
+}
+
+/** 욕조에서 나온다: 몸을 턴다. 거품을 낸 만큼은 깨끗해진다 */
+function leaveBath(cat: Cat, t: number, seed: number): Cat {
+  const base = fresh(cat, t, seed)
+  const gain = (cat.bath?.soap ?? 0) * 0.3
+  return doing({ ...base, needs: { ...base.needs, clean: clamp01(base.needs.clean + gain) } }, 'shake', SHAKE_MS)
 }
 
 /** 처음 시작: 진주 방 침대에서 */
@@ -427,11 +454,17 @@ function eating(cat: Cat): boolean {
   return a === 'eat' || a === 'treat' || a === 'drink'
 }
 
+/** 목욕 중이거나 목욕하러 가는 중인가 */
+export function bathing(cat: Cat): boolean {
+  const a = cat.walk?.then ?? cat.act
+  return a === 'bath' || a === 'shake'
+}
+
 /** 밥 주기: 그릇을 채운다. 깨어 있고 배가 덜 찼으면 바로 먹으러 온다 */
 export function feed(cat: Cat, now: number): Cat {
   cat = advance(cat, now)
   cat = { ...cat, bowl: { ...cat.bowl, food: 1 } }
-  if (cat.act === 'sleep' || eating(cat) || needsAt(cat, now).food > 0.85) return cat
+  if (cat.act === 'sleep' || eating(cat) || bathing(cat) || needsAt(cat, now).food > 0.85) return cat
   return going(fresh(cat, now), bowlsPlace(), true, 'eat', EAT_MS)
 }
 
@@ -439,7 +472,7 @@ export function feed(cat: Cat, now: number): Cat {
 export function giveWater(cat: Cat, now: number): Cat {
   cat = advance(cat, now)
   cat = { ...cat, bowl: { ...cat.bowl, water: 1 } }
-  if (cat.act === 'sleep' || eating(cat)) return cat
+  if (cat.act === 'sleep' || eating(cat) || bathing(cat)) return cat
   return going(fresh(cat, now), bowlsPlace(), false, 'drink', 10 * SEC)
 }
 
@@ -455,7 +488,7 @@ export function pet(cat: Cat, now: number, brush: boolean): { cat: Cat; reply: R
   cat = advance(cat, now)
   if (cat.walk) return { cat, reply: 'busy' }
   if (cat.act === 'sleep') return { cat, reply: 'asleep' }
-  if (eating(cat)) return { cat, reply: 'busy' }
+  if (eating(cat) || bathing(cat)) return { cat, reply: 'busy' }
   // 이미 쓰다듬는 중이면 조금 더 이어진다
   if (cat.act === 'pet' && !!cat.brush === brush) return { cat: { ...cat, until: now + PET_MS }, reply: 'ok' }
   return { cat: { ...doing(fresh(cat, now), 'pet', PET_MS), brush }, reply: 'ok' }
@@ -465,6 +498,7 @@ export function pet(cat: Cat, now: number, brush: boolean): { cat: Cat; reply: R
 export function startToy(cat: Cat, now: number, room: RoomId, toy: Toy): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
   if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (bathing(cat)) return { cat, reply: 'busy' }
   if (needsAt(cat, now).energy < 0.12) return { cat, reply: 'tired' }
   return { cat: { ...going(fresh(cat, now), frontOf(room), true, 'toy', TOY_MS), toy }, reply: 'ok' }
 }
@@ -480,13 +514,63 @@ export function stopToy(cat: Cat, now: number): Cat {
 export function call(cat: Cat, now: number, place: Place): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
   if (cat.act === 'sleep') return { cat, reply: 'asleep' }
-  if (eating(cat) || cat.act === 'toy') return { cat, reply: 'busy' }
+  if (eating(cat) || cat.act === 'toy' || bathing(cat)) return { cat, reply: 'busy' }
   const rng = rngFrom(cat.seed)
   const seed = Math.floor(rng() * 0xffffffff)
   if (rng() < 0.2) return { cat: { ...cat, seed }, reply: 'no' }
   const base = fresh(cat, now, seed)
   const far = place.room !== base.place.room
   return { cat: going(base, place, far && rng() < 0.5, 'sit', between(rng, 10, 20) * SEC), reply: 'ok' }
+}
+
+// ---- 목욕 (new_plan.md 5.1) ----
+// 순서: 욕조로 간다 → 문질러서 거품 (soap) → 샤워기로 헹굼 (rinse) → 몸 털기 → 한동안 그루밍.
+// 진주는 싫어하는 티를 내지만 끝나면 깨끗함이 가득 찬다. 한참 내버려 두면 스스로 나온다.
+
+/** 목욕하는 자리: 욕조가 있는 방이 있으면 거기, 없으면 null */
+export function tubPlace(): Place | null {
+  for (const id of ROOM_IDS) {
+    const s = ROOMS[id].spots.find((sp) => sp.special === 'tub')
+    if (s) return spotPlace(id, s)
+  }
+  return null
+}
+
+/** 목욕 시작: 욕조로 걸어간다. at을 주면 그 자리에서 한다 (욕실 그림이 없을 때의 확인용) */
+export function startBath(cat: Cat, now: number, at: Place | null = tubPlace()): { cat: Cat; reply: Reply } {
+  cat = advance(cat, now)
+  if (!at) return { cat, reply: 'no' }
+  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (cat.act === 'bath' || cat.walk?.then === 'bath') return { cat, reply: 'ok' }
+  // 가기 싫어서 느릿느릿 걸어간다
+  return { cat: going(fresh(cat, now), at, false, 'bath', BATH_MS), reply: 'ok' }
+}
+
+/** 문지르기: 거품이 는다. 다 차면 헹굴 차례 */
+export function scrubBath(cat: Cat, now: number, amount: number): Cat {
+  cat = advance(cat, now)
+  if (cat.act !== 'bath' || !cat.bath || cat.bath.soap >= 1) return cat
+  const soap = cat.bath.soap + amount
+  // 거의 다 찼으면 다 찬 것으로 본다 (소수 계산의 작은 오차 때문에 끝나지 않는 일이 없게)
+  return { ...cat, bath: { ...cat.bath, soap: soap > 0.999 ? 1 : soap } }
+}
+
+/** 헹구기: 거품이 다 찬 뒤에만 된다. 다 헹구면 몸을 털고 깨끗해진다 */
+export function rinseBath(cat: Cat, now: number, amount: number): Cat {
+  cat = advance(cat, now)
+  if (cat.act !== 'bath' || !cat.bath || cat.bath.soap < 1) return cat
+  const rinse = cat.bath.rinse + amount
+  if (rinse <= 0.999) return { ...cat, bath: { ...cat.bath, rinse } }
+  const done = fresh(cat, now)
+  return doing({ ...done, needs: { ...done.needs, clean: 1 } }, 'shake', SHAKE_MS)
+}
+
+/** 목욕 그만두기: 욕조에서 나와 몸을 턴다. 거품을 낸 만큼은 깨끗해진다 */
+export function stopBath(cat: Cat, now: number): Cat {
+  cat = advance(cat, now)
+  if (cat.walk?.then === 'bath') return doing(fresh(cat, now), 'sit', 6 * SEC)
+  if (cat.act !== 'bath') return cat
+  return leaveBath(cat, now, cat.seed)
 }
 
 /** 저장해 둔 상태를 읽는다. 형식이 맞지 않으면 null */

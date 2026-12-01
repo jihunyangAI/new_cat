@@ -28,8 +28,8 @@ export interface Spot {
   /** 방 화면에서 진주의 크기 (앉은 몸 폭 정도, 그림 폭 대비) */
   size: number
   surface: Surface
-  /** 이 자리에서만 하는 일 (밥그릇 앞) */
-  special?: 'bowls'
+  /** 이 자리에서만 하는 일 (bowls: 밥그릇 앞, tub: 욕조 안) */
+  special?: 'bowls' | 'tub'
 }
 
 /** 1024 기준 픽셀: x0, x1, y0, y1 (이전 프로젝트 HouseView의 측정값) */

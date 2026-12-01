@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advance, call, feed, giveTreat, giveWater, initCat, needsAt, pet, reviveCat, startToy, stopToy, whereNow, type Cat } from './sim'
+import { advance, bathing, call, feed, giveTreat, giveWater, initCat, needsAt, pet, reviveCat, rinseBath, scrubBath, startBath, startToy, stopBath, stopToy, tubPlace, whereNow, type Cat } from './sim'
 
 const SEC = 1000
 const MIN = 60 * SEC
@@ -192,5 +192,73 @@ describe('저장', () => {
     expect(cat.until).toBeGreaterThan(later)
     expect(cat.bowl.food).toBe(0)
     expect(needsAt(cat, later).food).toBeLessThan(0.3)
+  })
+})
+
+describe('목욕', () => {
+  const tub = { room: 'r1', x: 0.52, y: 0.82, spot: 'floor-c' } as const
+
+  /** 욕조에 들어가 앉을 때까지 기다린다 */
+  function inTub(t: number) {
+    const dirty = { ...awake(t), needs: { food: 0.7, energy: 0.8, fun: 0.6, clean: 0.2 } }
+    const r = startBath(dirty, t, tub)
+    expect(r.reply).toBe('ok')
+    expect(bathing(r.cat)).toBe(true)
+    let cat = r.cat
+    let at = t
+    while (cat.act !== 'bath') {
+      at += SEC
+      cat = advance(cat, at)
+      expect(at - t).toBeLessThan(2 * MIN)
+    }
+    return { cat, at }
+  }
+
+  it('욕조가 없으면 목욕을 시작하지 않는다 (욕실 그림을 넣기 전)', () => {
+    expect(tubPlace()).toBeNull()
+    expect(startBath(awake(), bahrain(19)).reply).toBe('no')
+  })
+
+  it('거품을 다 낸 뒤에만 헹굴 수 있고, 다 헹구면 몸을 털고 깨끗해진다', () => {
+    let { cat, at } = inTub(bahrain(19))
+    expect(cat.bath).toEqual({ soap: 0, rinse: 0 })
+    // 거품 없이 헹구면 아무 일도 없다
+    expect(rinseBath(cat, at, 0.5).bath).toEqual({ soap: 0, rinse: 0 })
+    for (let i = 0; i < 10; i++) cat = scrubBath(cat, (at += SEC), 0.1)
+    expect(cat.bath!.soap).toBeCloseTo(1)
+    for (let i = 0; i < 9; i++) cat = rinseBath(cat, (at += SEC), 0.1)
+    expect(cat.act).toBe('bath')
+    cat = rinseBath(cat, (at += SEC), 0.2)
+    expect(cat.act).toBe('shake')
+    expect(cat.bath).toBeUndefined()
+    expect(needsAt(cat, at).clean).toBe(1)
+    // 털고 나면 한동안 그루밍
+    expect(advance(cat, at + 6 * SEC).act).toBe('groom')
+  })
+
+  it('목욕 중에는 다른 것을 시켜도 욕조에 있다', () => {
+    const { cat, at } = inTub(bahrain(19))
+    expect(feed(cat, at).act).toBe('bath')
+    expect(pet(cat, at, false).reply).toBe('busy')
+    expect(startToy(cat, at, 'r1', 'ball').reply).toBe('busy')
+    expect(call(cat, at, { room: 'r2', x: 0.5, y: 0.8 }).reply).toBe('busy')
+  })
+
+  it('그만두면 나와서 몸을 털고, 거품을 낸 만큼만 깨끗해진다', () => {
+    let { cat, at } = inTub(bahrain(19))
+    for (let i = 0; i < 5; i++) cat = scrubBath(cat, (at += SEC), 0.1)
+    const before = needsAt(cat, at).clean
+    const out = stopBath(cat, at)
+    expect(out.act).toBe('shake')
+    const after = needsAt(out, at).clean
+    expect(after).toBeGreaterThan(before)
+    expect(after).toBeLessThan(0.6)
+  })
+
+  it('한참 내버려 두면 스스로 나온다. 자는 진주는 목욕시키지 않는다', () => {
+    const { cat, at } = inTub(bahrain(19))
+    expect(bathing(advance(cat, at + 4 * MIN))).toBe(false)
+    const asleep: Cat = { ...awake(bahrain(2)), act: 'sleep', until: bahrain(2) + 30 * MIN }
+    expect(startBath(asleep, bahrain(2), tub).reply).toBe('asleep')
   })
 })
