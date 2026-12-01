@@ -67,13 +67,39 @@ body {
   aspect-ratio: 1;
 }
 
-.room-img {
+.room-board {
   position: absolute;
-  inset-inline-start: 0;
+  left: 0;
   top: 0;
   width: 100%;
   aspect-ratio: 9 / 16;
+  will-change: transform;
+}
+
+.room-img,
+.room-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
   display: block;
+}
+
+.room-canvas {
+  pointer-events: none;
+}
+
+/* 영상은 원래 크기로 두고 1px 상자로 감춘다 (Safari는 아주 작게 줄인 영상을 검게 넘긴다) */
+.video-holder {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0.01;
+  pointer-events: none;
 }
 
 .house-img {

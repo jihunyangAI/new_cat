@@ -1,0 +1,122 @@
+// 진주 클립 목록: 하는 일마다 어떤 클립을 쓸지 (new_plan.md 4.3).
+// 크기와 발 위치 같은 숫자는 data/clipMeta.json에서 온다.
+
+import metaJson from './data/clipMeta.json'
+import type { RoomId, Surface } from './rooms'
+import { pickWeighted, type Rng } from './rng'
+import type { StillAct } from './sim'
+
+export interface ClipMeta {
+  w: number
+  h: number
+  duration: number
+  /** 발이 닿는 높이, 몸 가운데 (영상 크기 대비 비율) */
+  footY: number
+  centerX: number
+  /** 진주가 차지하는 넓이 (px²). 크기를 맞출 때 쓴다 */
+  catArea: number
+  /** 기준 자세. 같은 자세끼리는 시작과 끝 장면이 같아서 바로 이어 붙일 수 있다 */
+  pose: string
+}
+
+export const CLIP_META = metaJson as unknown as Record<string, ClipMeta>
+
+export interface ClipUse {
+  id: string
+  /** 고르는 비율 */
+  w: number
+  /** 이 자리에서만 (없으면 어디서나) */
+  surfaces?: Surface[]
+  rooms?: RoomId[]
+  /** 크기 보정 (1 = 그대로) */
+  scale?: number
+}
+
+export const WALK_CLIP = 'a068-walk'
+export const RUN_CLIP = 'a042-zoomies'
+
+const FLOORISH: Surface[] = ['floor', 'soft']
+const FLOOR: Surface[] = ['floor']
+
+/** 진주가 혼자 지낼 때 쓰는 클립 */
+export const AMBIENT: Record<StillAct, ClipUse[]> = {
+  sleep: [
+    { id: 'a016-donut-sleep', w: 5, surfaces: FLOORISH },
+    { id: 'a019-dream', w: 2, surfaces: FLOORISH },
+    { id: 'a018-cover-eyes', w: 2, surfaces: FLOORISH },
+    { id: 'a017-belly-sleep', w: 1.2, surfaces: FLOORISH },
+    { id: 'a021-ac-melt', w: 2, surfaces: FLOOR },
+    { id: 'a022-tile-stretch', w: 1, surfaces: FLOOR, rooms: ['r2', 'r4', 'r7'] },
+    // 창가에서 잠들었을 때
+    { id: 'a016-donut-sleep', w: 1, surfaces: ['window'] },
+  ],
+  loaf: [
+    { id: 'a006-loaf', w: 5 },
+    { id: 'a072-tail-thump', w: 1.5 },
+    { id: 'a095-majlis-guest', w: 3, rooms: ['r5'] },
+  ],
+  groom: [
+    { id: 'a004-face-wash', w: 3 },
+    { id: 'a005-cello-groom', w: 2, surfaces: FLOORISH },
+    { id: 'a028-lick-lips', w: 1 },
+    { id: 'a011-blep', w: 0.8 },
+  ],
+  sit: [
+    { id: 'a008-look-around', w: 3 },
+    { id: 'a009-ear-radar', w: 2 },
+    { id: 'a012-stare', w: 2 },
+    { id: 'a001-yawn', w: 1.5 },
+    { id: 'a059-slow-blink', w: 1.5 },
+    { id: 'a093-plane-ear', w: 1 },
+    { id: 'a077-flehmen', w: 0.3 },
+    // 부엌: 냉장고 앞 대기, 드립커피 구경, 원두 봉지 소리
+    { id: 'a033-fridge-wait', w: 3, surfaces: FLOOR, rooms: ['r4'] },
+    { id: 'a088-coffee-watch', w: 2.5, rooms: ['r4'] },
+    { id: 'a089-bean-rustle', w: 1.2, rooms: ['r4'] },
+  ],
+  window: [
+    { id: 'a097-sunset-watch', w: 4 },
+    { id: 'a098-door-wait', w: 2 },
+    // 문 앞 (현관, 2층 복도의 방 문)
+    { id: 'a053-door-no-go', w: 3, rooms: ['r6', 'r8'] },
+    { id: 'a098-door-wait', w: 3, rooms: ['r8'] },
+    // 옥상, 창가: 새 구경, 비행기
+    { id: 'a076-chatter', w: 1.5, rooms: ['r2', 'r7', 'r9'] },
+    { id: 'a092-plane-watch', w: 2.5, rooms: ['r9'] },
+  ],
+  play: [
+    { id: 'a034-butt-wiggle', w: 2 },
+    { id: 'a035-pounce', w: 2 },
+    { id: 'a036-jump-catch', w: 1 },
+    { id: 'a039-ball-dribble', w: 2 },
+    { id: 'a041-bunny-kick', w: 1.5 },
+    { id: 'a044-box', w: 1, rooms: ['r1', 'r2', 'r6'] },
+    { id: 'a046-paper-bag', w: 1 },
+    { id: 'a051-scratcher', w: 1.5, rooms: ['r1'] },
+    { id: 'a050-cup-tap', w: 1.5, rooms: ['r5'] },
+  ],
+}
+
+export function clipUrl(id: string): string {
+  return `/assets/clips/${id}.mp4`
+}
+
+/** 이 방, 이 자리에서 쓸 수 있는 클립 */
+export function clipsFor(act: StillAct, room: RoomId, surface: Surface): ClipUse[] {
+  const fit = AMBIENT[act].filter((c) => (!c.surfaces || c.surfaces.includes(surface)) && (!c.rooms || c.rooms.includes(room)))
+  return fit.length ? fit : AMBIENT[act]
+}
+
+/** 클립 하나 고르기. 방금 쓴 것(last)은 되도록 피한다 */
+export function pickClip(act: StillAct, room: RoomId, surface: Surface, last: string, rng: Rng): ClipUse {
+  const fit = clipsFor(act, room, surface)
+  const fresh = fit.filter((c) => c.id !== last)
+  return pickWeighted(rng, fresh.length ? fresh : fit, (c) => c.w)
+}
+
+/** 목록에 있는 모든 클립 (테스트용) */
+export function allClipIds(): string[] {
+  const ids = new Set<string>([WALK_CLIP, RUN_CLIP])
+  for (const list of Object.values(AMBIENT)) for (const c of list) ids.add(c.id)
+  return [...ids]
+}

@@ -1,4 +1,7 @@
+import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
+import { sceneFor } from './roomCat'
 import { route } from './house'
 import { ROOMS, ROOM_IDS } from './rooms'
 import { advance, initCat, whereNow, type Cat } from './sim'
@@ -110,5 +113,46 @@ describe('길', () => {
         expect(p.u).toBeLessThan(R.rect.x + R.rect.w)
       }
     }
+  })
+})
+
+describe('클립', () => {
+  it('목록의 모든 클립은 파일과 크기 정보가 있다', () => {
+    for (const id of allClipIds()) {
+      expect(CLIP_META[id], id).toBeTruthy()
+      expect(existsSync(`public/assets/clips/${id}.mp4`), id).toBe(true)
+    }
+  })
+
+  it('어느 방 어느 자리에서 무슨 일을 하든 쓸 클립이 있다', () => {
+    for (const id of ROOM_IDS) {
+      for (const act of Object.keys(AMBIENT) as (keyof typeof AMBIENT)[]) {
+        for (const surface of ['floor', 'soft', 'window'] as const) {
+          expect(clipsFor(act, id, surface).length, `${id} ${act} ${surface}`).toBeGreaterThan(0)
+        }
+      }
+    }
+  })
+})
+
+describe('방 화면의 장면', () => {
+  it('진주가 있는 방에서만 보이고, 늘 그림 안에 있다', () => {
+    let shown = 0
+    watch(initCat(bahrain(17), 9), bahrain(17), 4, 2, (cat, t) => {
+      const w = whereNow(cat, t)
+      for (const id of ROOM_IDS) {
+        const scene = sceneFor(cat, t, id)
+        expect(scene !== null, `${id} at ${t}`).toBe(id === w.room)
+        if (!scene) continue
+        shown++
+        expect(scene.pos.x).toBeGreaterThanOrEqual(0)
+        expect(scene.pos.x).toBeLessThanOrEqual(1)
+        expect(scene.pos.y).toBeGreaterThan(0.3)
+        expect(scene.pos.y).toBeLessThan(0.95)
+        expect(scene.pos.size).toBeGreaterThan(0.05)
+        expect(scene.kind === 'still').toBe(!cat.walk)
+      }
+    })
+    expect(shown).toBeGreaterThan(1000)
   })
 })

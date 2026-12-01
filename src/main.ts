@@ -3,6 +3,7 @@
 import './style.css'
 import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
 import { createHouseCat } from './houseCat'
+import { createRoomCat } from './roomCat'
 import { ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
 import { advance, initCat, whereNow } from './sim'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
@@ -12,8 +13,9 @@ import { bahrainClock, lightSlot, type LightSlot } from './time'
 /** 방 화면이 보여 주는 방 */
 let viewRoom: RoomId = START_ROOM
 let slot: LightSlot | null = null
-/** 세로 화면에서 방 그림의 어느 높이를 가운데에 둘지 (0 위 ~ 1 아래). 진주가 생기면 진주를 따라간다 */
-const focusY = 0.68
+/** 세로 화면에서 방 그림의 어느 높이를 가운데에 둘지 (0 위 ~ 1 아래). 진주가 보이면 진주를 따라간다 */
+const FOCUS_EMPTY = 0.68
+let focusY = FOCUS_EMPTY
 
 /** 방 화면이 진주를 따라다니는가. 집 화면에서 방을 고르면 꺼지고, "진주에게 가기"로 다시 켠다 */
 let follow = true
@@ -57,9 +59,15 @@ const stage = el('main', 'stage', app)
 
 // 방 화면
 const roomView = el('section', 'room-view', stage)
-const roomImg = el('img', 'room-img', roomView)
+// 방 그림과 진주를 함께 움직이는 판 (세로 화면에서는 위아래로 밀어 진주 주변을 보여 준다)
+const roomBoard = el('div', 'room-board', roomView)
+const roomImg = el('img', 'room-img', roomBoard)
 roomImg.alt = ''
 roomImg.draggable = false
+const roomCanvas = el('canvas', 'room-canvas', roomBoard)
+const videoHolder = el('div', 'video-holder', app)
+videoHolder.setAttribute('aria-hidden', 'true')
+const roomCat = createRoomCat(roomCanvas, videoHolder)
 const roomTag = el('div', 'room-tag', roomView)
 const followBtn = el('button', 'follow-btn', roomView)
 followBtn.type = 'button'
@@ -130,7 +138,7 @@ function showRoom(id: RoomId) {
   drawRoom()
 }
 
-/** 매 프레임: 진주의 시간을 흘려보내고 집 화면에 그린다 */
+/** 매 프레임: 진주의 시간을 흘려보내고 두 화면에 그린다 */
 function tick(ts: number) {
   requestAnimationFrame(tick)
   const now = gameNow()
@@ -138,6 +146,13 @@ function tick(ts: number) {
   const w = whereNow(cat, now)
   houseCat.draw(w, ts, houseView.clientWidth)
   if (follow && w.room !== viewRoom) showRoom(w.room)
+  const pos = roomCat.draw(cat, now, viewRoom, ts)
+  // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
+  const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
+  if (Math.abs(want - focusY) > 0.002) {
+    focusY += (want - focusY) * 0.06
+    placeRoom()
+  }
   if (followBtn.hidden !== follow) followBtn.hidden = follow
 }
 
@@ -167,6 +182,7 @@ function drawClock() {
     slot = next
     setSrc(houseImg, `/assets/house/house-${slot}.webp`)
     document.documentElement.dataset.slot = slot
+    roomCat.setSlot(slot)
     drawRoom()
   }
   clockSlot.textContent = t(`slot.${slot}`)
@@ -193,7 +209,8 @@ function placeRoom() {
   const viewH = roomView.clientHeight
   const imgH = (roomView.clientWidth * 16) / 9
   const top = Math.min(0, Math.max(viewH - imgH, viewH / 2 - focusY * imgH))
-  roomImg.style.transform = `translateY(${top}px)`
+  roomBoard.style.transform = `translateY(${top}px)`
+  roomCat.resize(roomView.clientWidth, imgH)
 }
 
 new ResizeObserver(placeRoom).observe(roomView)

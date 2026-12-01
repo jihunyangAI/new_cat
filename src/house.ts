@@ -44,6 +44,17 @@ export function toRoomX(room: RoomId, u: number): number {
   return (u - R.x) / R.w
 }
 
+/** 집 그림 위의 높이 → 그 방 안의 바닥 깊이 (방 배경 그림 기준 y) */
+export function toRoomY(room: RoomId, v: number): number {
+  const [f0, f1] = ROOMS[room].floor
+  return FLOOR_TOP + clamp((v - f0) / (f1 - f0), 0, 1) * FLOOR_DEPTH
+}
+
+/** 바닥의 깊이에 따른 진주 크기 (그림 폭 대비). 앞으로 올수록 크다 */
+export function sizeAtY(y: number): number {
+  return Math.max(0.07, 0.115 + (y - 0.6) * 0.45)
+}
+
 type StairKey = '2-1' | '1-0'
 type Row = 0 | 1 | 2
 
