@@ -120,6 +120,69 @@ body {
   -webkit-backdrop-filter: blur(6px);
 }
 
+.follow-btn {
+  position: absolute;
+  bottom: 12px;
+  inset-inline-end: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(27 23 20 / 0.72);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.follow-btn[hidden] {
+  display: none;
+}
+
+/* ---- 집 화면의 작은 진주 ---- */
+
+.house-cat {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+}
+
+.house-cat-body {
+  background-repeat: no-repeat;
+}
+
+.house-cat-bubble {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  animation: bubble 2.4s ease-in-out infinite;
+}
+
+.house-cat-bubble:empty {
+  display: none;
+}
+
+@keyframes bubble {
+  50% {
+    transform: translateX(-50%) translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .house-cat-bubble {
+    animation: none;
+  }
+}
+
 /* ---- 집 화면의 방 칸 (누르면 방 화면이 그 방으로) ---- */
 
 .house-room {

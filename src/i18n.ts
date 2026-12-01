@@ -11,6 +11,7 @@ export const LANGS: { id: Lang; label: string }[] = [
 
 export const STRINGS = {
   'cat.name': { ko: '진주', en: 'Pearl', ar: 'لؤلؤة' },
+  'room.follow': { ko: '진주에게 가기', en: 'Go to Pearl', ar: 'روحي عند لؤلؤة' },
   'settings.open': { ko: '설정', en: 'Settings', ar: 'الإعدادات' },
   'settings.language': { ko: '언어', en: 'Language', ar: 'اللغة' },
   'settings.close': { ko: '닫기', en: 'Close', ar: 'إغلاق' },

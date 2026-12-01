@@ -1,8 +1,10 @@
-// M0 뼈대: 방 화면 + 집 전체 화면, 바레인 시각에 맞는 그림, 언어 전환 (new_plan.md 3, 4.4, 5.3)
+// 방 화면 + 집 전체 화면, 바레인 시각에 맞는 그림, 언어 전환, 집 화면의 작은 진주 (new_plan.md 3, 4, 5.3)
 
 import './style.css'
 import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
+import { createHouseCat } from './houseCat'
 import { ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
+import { advance, initCat, whereNow } from './sim'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
 // ---- 상태 ----
@@ -13,19 +15,33 @@ let slot: LightSlot | null = null
 /** 세로 화면에서 방 그림의 어느 높이를 가운데에 둘지 (0 위 ~ 1 아래). 진주가 생기면 진주를 따라간다 */
 const focusY = 0.68
 
-/** 확인용: 주소에 ?at=21:30 을 붙이면 그 바레인 시각으로 본다 */
-function debugMinute(): number | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(new URLSearchParams(location.search).get('at') ?? '')
-  if (!m) return null
-  const h = Number(m[1])
-  const min = Number(m[2])
-  return h < 24 && min < 60 ? h * 60 + min : null
+/** 방 화면이 진주를 따라다니는가. 집 화면에서 방을 고르면 꺼지고, "진주에게 가기"로 다시 켠다 */
+let follow = true
+
+// 게임 시각. 보통은 실제 시각 그대로다.
+// 확인용: 주소에 ?at=21:30 을 붙이면 그 바레인 시각에서 시작하고, ?speed=30 을 붙이면 30배로 흐른다.
+const params = new URLSearchParams(location.search)
+const startedAt = Date.now()
+const speed = Math.min(600, Math.max(1, Number(params.get('speed')) || 1))
+
+function debugOffset(): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(params.get('at') ?? '')
+  if (!m) return 0
+  const want = Number(m[1]) * 60 + Number(m[2])
+  if (want >= 24 * 60) return 0
+  return (want - bahrainClock(new Date(startedAt)).minuteOfDay) * 60_000
 }
-const fixedMinute = debugMinute()
+const offset = debugOffset()
+
+function gameNow(): number {
+  return startedAt + offset + (Date.now() - startedAt) * speed
+}
 
 function nowMinute(): number {
-  return fixedMinute ?? bahrainClock().minuteOfDay
+  return bahrainClock(new Date(gameNow())).minuteOfDay
 }
+
+let cat = initCat(gameNow(), (Math.random() * 0xffffffff) >>> 0)
 
 // ---- 화면 만들기 ----
 
@@ -45,6 +61,12 @@ const roomImg = el('img', 'room-img', roomView)
 roomImg.alt = ''
 roomImg.draggable = false
 const roomTag = el('div', 'room-tag', roomView)
+const followBtn = el('button', 'follow-btn', roomView)
+followBtn.type = 'button'
+followBtn.addEventListener('click', () => {
+  follow = true
+  showRoom(whereNow(cat, gameNow()).room)
+})
 
 // 집 전체 화면
 const houseView = el('section', 'house-view', stage)
@@ -60,9 +82,13 @@ for (const id of ROOM_IDS) {
   b.style.top = `${r.y * 100}%`
   b.style.width = `${r.w * 100}%`
   b.style.height = `${r.h * 100}%`
-  b.addEventListener('click', () => showRoom(id))
+  b.addEventListener('click', () => {
+    follow = false
+    showRoom(id)
+  })
   roomButtons.set(id, b)
 }
+const houseCat = createHouseCat(houseView)
 
 // 아래 줄: 제목, 바레인 시각, 설정
 const bar = el('footer', 'bar', app)
@@ -104,6 +130,17 @@ function showRoom(id: RoomId) {
   drawRoom()
 }
 
+/** 매 프레임: 진주의 시간을 흘려보내고 집 화면에 그린다 */
+function tick(ts: number) {
+  requestAnimationFrame(tick)
+  const now = gameNow()
+  cat = advance(cat, now)
+  const w = whereNow(cat, now)
+  houseCat.draw(w, ts, houseView.clientWidth)
+  if (follow && w.room !== viewRoom) showRoom(w.room)
+  if (followBtn.hidden !== follow) followBtn.hidden = follow
+}
+
 function drawRoom() {
   if (slot) setSrc(roomImg, `/assets/bg/${viewRoom}-${slot}.webp`)
   roomTag.textContent = ROOMS[viewRoom].name[getLang()]
@@ -140,6 +177,7 @@ function drawTexts() {
   document.documentElement.lang = lang
   document.documentElement.dir = dirOf(lang)
   title.textContent = t('cat.name')
+  followBtn.textContent = `🐾 ${t('room.follow')}`
   clockLabel.textContent = t('clock.bahrain')
   gear.setAttribute('aria-label', t('settings.open'))
   sheetTitle.textContent = t('settings.language')
@@ -161,4 +199,5 @@ function placeRoom() {
 new ResizeObserver(placeRoom).observe(roomView)
 onLang(drawTexts)
 drawClock()
-setInterval(drawClock, 15_000)
+setInterval(drawClock, speed > 1 ? 500 : 15_000)
+requestAnimationFrame(tick)

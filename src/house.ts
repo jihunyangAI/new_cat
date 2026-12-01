@@ -1,0 +1,118 @@
+// 집 단면도 위의 길 (화면을 모르는 순수 계산).
+// 좌표는 집 그림 한 변을 1로 본 비율 (u: 가로, v: 세로).
+// 방 안의 점(방 배경 그림 기준 x, y)을 집 그림의 바닥 띠 위로 옮기고, 방에서 방으로 가는 길을 만든다.
+
+import { ROOMS, ROOM_IDS, type RoomId } from './rooms'
+
+/** 방 안의 한 점. x, y는 방 배경 그림(세로 9:16) 기준 비율 */
+export interface Place {
+  room: RoomId
+  x: number
+  y: number
+  /** 자리 이름 (바닥 아무 곳이면 없음) */
+  spot?: string
+}
+
+/** 집 그림 위의 한 점 */
+export interface HousePt {
+  u: number
+  v: number
+  room: RoomId
+}
+
+/** 방 배경에서 바닥이 보이는 높이 범위 (이 범위를 집 그림의 바닥 띠에 옮긴다) */
+const FLOOR_TOP = 0.55
+const FLOOR_DEPTH = 0.35
+/** 방을 가로질러 걸을 때의 높이 */
+export const WALK_Y = 0.86
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(hi, Math.max(lo, v))
+}
+
+/** 방 안의 점 → 집 그림 위의 점. 침대나 창가처럼 높은 자리는 바닥 띠의 안쪽 끝에 놓인다 */
+export function toHouse(room: RoomId, x: number, y: number): HousePt {
+  const R = ROOMS[room]
+  const fx = clamp(x, 0.06, 0.94)
+  const fy = clamp((y - FLOOR_TOP) / FLOOR_DEPTH, 0, 1)
+  return { u: R.rect.x + fx * R.rect.w, v: R.floor[0] + fy * (R.floor[1] - R.floor[0]), room }
+}
+
+/** 집 그림 위의 점 → 그 방 안의 가로 위치 (방 화면에서 걷는 진주를 그릴 때) */
+export function toRoomX(room: RoomId, u: number): number {
+  const R = ROOMS[room].rect
+  return (u - R.x) / R.w
+}
+
+type StairKey = '2-1' | '1-0'
+type Row = 0 | 1 | 2
+
+/** 계단 길 (아래층 → 위층 순서). 1024 기준 픽셀 측정값 */
+const STAIRS: Record<StairKey, [number, number][]> = {
+  // 1층 계단 방 바닥 → 층계참 → 2층 복도 바닥
+  '2-1': [[700, 872], [740, 752], [690, 690], [650, 640], [690, 586]],
+  // 2층 복도 안쪽 계단 → 옥상 바닥
+  '1-0': [[748, 586], [748, 500], [745, 470], [745, 296]],
+}
+/** 층마다 계단이 있는 방 */
+const STAIR_ROOM: Record<Row, RoomId> = { 0: 'r9', 1: 'r6', 2: 'r7' }
+
+function stairsBetween(from: number, to: number): HousePt[] {
+  const out: HousePt[] = []
+  const up = from > to
+  for (let f = from; f !== to; f += up ? -1 : 1) {
+    const lowerRow = (up ? f : f + 1) as Row
+    const upperRow = (lowerRow - 1) as Row
+    const climb = STAIRS[(lowerRow + '-' + upperRow) as StairKey]
+    // 계단의 아래쪽 절반은 아래층 방, 위쪽 절반은 위층 방으로 본다
+    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow] }))
+    out.push(...(up ? pts : pts.reverse()))
+  }
+  return out
+}
+
+/** a → b 걸어가는 길: 바닥으로 내려와서 → (다른 층이면 계단) → 도착할 방 바닥 → 도착 점 */
+export function route(a: Place, b: Place): HousePt[] {
+  const start = toHouse(a.room, a.x, a.y)
+  const end = toHouse(b.room, b.x, b.y)
+  if (a.room === b.room) return [start, end]
+  const pts: HousePt[] = [start, toHouse(a.room, a.x, WALK_Y)]
+  const ra = ROOMS[a.room].row
+  const rb = ROOMS[b.room].row
+  if (ra !== rb) pts.push(...stairsBetween(ra, rb))
+  pts.push(toHouse(b.room, b.x, WALK_Y), end)
+  return pts
+}
+
+export function pathLength(pts: HousePt[]): number {
+  let len = 0
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].u - pts[i - 1].u, pts[i].v - pts[i - 1].v)
+  return len
+}
+
+/** 길을 따라 d만큼 간 곳. du: 가는 방향 (음수면 왼쪽) */
+export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId } {
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1]
+    const q = pts[i]
+    const len = Math.hypot(q.u - p.u, q.v - p.v)
+    if (d <= len) {
+      const k = len ? d / len : 1
+      const u = p.u + (q.u - p.u) * k
+      const v = p.v + (q.v - p.v) * k
+      return { u, v, du: q.u - p.u, room: roomAt(u, v, k < 0.5 ? p.room : q.room) }
+    }
+    d -= len
+  }
+  const last = pts[pts.length - 1]
+  return { u: last.u, v: last.v, du: 0, room: last.room }
+}
+
+/** 집 그림 위의 점이 어느 방 칸 안인지. 벽이나 계단 위면 fallback */
+export function roomAt(u: number, v: number, fallback: RoomId): RoomId {
+  for (const id of ROOM_IDS) {
+    const R = ROOMS[id]
+    if (u >= R.rect.x && u <= R.rect.x + R.rect.w && v >= R.rect.y && v <= R.floor[1] + 0.01) return id
+  }
+  return fallback
+}
