@@ -7,7 +7,7 @@ import { CLIP_META, RUN_CLIP, WALK_CLIP, clipUrl, pickClip } from './clips'
 import { sizeAtY, toRoomX, toRoomY } from './house'
 import { AlphaRenderer, type Layer, type Rect } from './renderer'
 import { ROOMS, type RoomId, type Surface } from './rooms'
-import type { Cat, StillAct } from './sim'
+import type { Cat, StillAct, Toy } from './sim'
 import { whereNow } from './sim'
 import type { LightSlot } from './time'
 
@@ -35,6 +35,7 @@ interface Scene {
   key: string
   kind: 'still' | 'walk' | 'run'
   act: StillAct | null
+  toy?: Toy
   surface: Surface
   pos: Pos
   flip: boolean
@@ -98,9 +99,10 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
   const p = cat.place
   const spot = ROOMS[p.room].spots.find((s) => s.id === p.spot)
   return {
-    key: `still:${cat.since}`,
+    key: `still:${cat.since}:${cat.act}`,
     kind: 'still',
     act: cat.act as StillAct,
+    toy: cat.toy,
     surface: spot?.surface ?? 'floor',
     pos: placePos(p.room, p.x, p.y, p.spot),
     flip: false,
@@ -150,10 +152,10 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
 
   function startScene(scene: Scene) {
     if (scene.kind === 'still') {
-      const use = pickClip(scene.act!, currentRoom, scene.surface, lastClip, Math.random)
+      const use = pickClip(scene.act!, currentRoom, scene.surface, lastClip, Math.random, scene.toy)
       load(scene, use.id, use.scale ?? 1)
       // 다음에 쓸 만한 클립을 미리 받아 둔다
-      const nextUse = pickClip(scene.act!, currentRoom, scene.surface, use.id, Math.random)
+      const nextUse = pickClip(scene.act!, currentRoom, scene.surface, use.id, Math.random, scene.toy)
       if (nextUse.id !== use.id) fetch(clipUrl(nextUse.id)).catch(() => {})
     } else {
       load(scene, scene.kind === 'run' ? RUN_CLIP : WALK_CLIP, 1)
@@ -181,8 +183,21 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     return { x: p.pos.x * imgW - cx * w, y: p.pos.y * imgH - m.footY * h, w, h }
   }
 
+  /** 클립 안에서 진주의 몸이 차지하는 영역 (방 그림 기준 CSS px) */
+  function bodyRect(p: Playing): Rect {
+    const m = CLIP_META[p.clip]
+    const r = rectFor(p)
+    const [x0, y0, x1, y1] = m.union
+    const left = p.flip ? m.w - x1 : x0
+    return { x: r.x + (left / m.w) * r.w, y: r.y + (y0 / m.h) * r.h, w: ((x1 - x0) / m.w) * r.w, h: ((y1 - y0) / m.h) * r.h }
+  }
+
   let currentRoom: RoomId = 'r1'
   let onClip: ClipListener = () => {}
+  /** 장난감 놀이 중 장난감이 진주의 왼쪽에 있는가 */
+  let lookLeft = false
+  /** 지금 화면에 진주가 그려진 영역 (방 그림 기준 CSS px). 터치 판정용 */
+  let catRect: Rect | null = null
   let shown = false
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
@@ -231,7 +246,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       for (const p of [cur, pending]) {
         if (p && p.key === scene.key) {
           p.pos = scene.pos
-          p.flip = scene.flip
+          p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
     }
@@ -265,6 +280,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     if (prev) layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity: 1 - (ts - prev.fadeStart) / FADE_MS, flip: prev.p.flip })
     if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: Math.min(1, (ts - curFadeStart) / FADE_MS), flip: cur.flip })
     renderer.draw(layers)
+    catRect = cur && scene ? bodyRect(cur) : null
     if (!cur) {
       canvas.dataset.clip = ''
       if (shown) {
@@ -280,6 +296,17 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     resize,
     setSlot,
     ok: renderer !== null,
+    /** 방 그림 위의 점(CSS px)이 진주의 몸 위인가. 영상 테두리의 빈 곳은 뺀다 */
+    hit(x: number, y: number): boolean {
+      if (!catRect) return false
+      // 손가락으로 누르기 쉽게 조금 넉넉하게
+      const pad = 10
+      return x > catRect.x - pad && x < catRect.x + catRect.w + pad && y > catRect.y - pad && y < catRect.y + catRect.h + pad
+    },
+    /** 장난감이 있는 곳 (방 그림 기준 가로 비율) */
+    lookAt(x: number, catX: number) {
+      lookLeft = x < catX
+    },
     /** 새 클립이 화면에 나올 때 부른다 (소리용). clip이 null이면 진주가 사라진 것 */
     set onClip(fn: ClipListener) {
       onClip = fn

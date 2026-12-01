@@ -3,7 +3,7 @@
    세로 화면: 위쪽 집(1:1) + 아래쪽 방(남는 높이, 진주 주변만). */
 
 :root {
-  --bar: 52px;
+  --bar: 60px;
   --bg: #1b1714;
   --ink: #f4ece0;
   --ink-dim: #b9aa97;
@@ -374,4 +374,267 @@ body {
 
 .credits a {
   color: var(--ink-dim);
+}
+
+/* ---- 돌봄 버튼, 상태 값 ---- */
+
+.care {
+  display: flex;
+  gap: 6px;
+}
+
+.care-btn {
+  position: relative;
+  min-width: 48px;
+  height: 48px;
+  padding: 2px 6px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.05);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.care-btn:active {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.care-btn.is-on {
+  border-color: var(--gold);
+  background: rgb(201 168 106 / 0.2);
+}
+
+.care-icon {
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+.care-label {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+/* 그릇에 남은 양 */
+.care-btn[data-care='food']::after,
+.care-btn[data-care='water']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 7px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--gold) calc(var(--level, 0) * 100%), rgb(255 255 255 / 0.14) 0);
+}
+
+.toy-menu {
+  position: fixed;
+  bottom: calc(var(--bar) + env(safe-area-inset-bottom) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.5);
+}
+
+.toy-menu[hidden] {
+  display: none;
+}
+
+.toy-menu .care-btn {
+  min-width: 64px;
+  height: 56px;
+}
+
+.meters {
+  margin-inline-start: auto;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px 12px;
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.meter-bar {
+  width: 52px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.14);
+  overflow: hidden;
+  /* 막대는 어느 언어에서나 왼쪽부터 찬다 */
+  direction: ltr;
+}
+
+.meter-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #8fbf9a;
+  transition: width 0.5s;
+}
+
+.meter.is-low .meter-bar i {
+  background: #e0a04a;
+}
+
+.bar-clock {
+  margin-inline-start: 0;
+}
+
+@media (max-width: 900px) {
+  .clock-label,
+  .clock-slot {
+    display: none;
+  }
+}
+
+/* 세로 화면: 아래 줄을 두 줄로 (위: 이름, 상태, 시각 / 아래: 버튼) */
+@media (max-aspect-ratio: 1/1) {
+  :root {
+    --bar: 112px;
+  }
+
+  .bar {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 6px;
+  }
+
+  .care {
+    order: 5;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .care-btn {
+    flex: 1;
+  }
+}
+
+/* ---- 방 화면: 도구, 알림, 부른 자리 ---- */
+
+.room-view {
+  touch-action: none;
+  cursor: pointer;
+}
+
+.tool {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.tool[hidden] {
+  display: none;
+}
+
+.tool::after {
+  content: '';
+  position: absolute;
+  background: center / contain no-repeat;
+}
+
+.tool[data-tool='feather']::after {
+  width: 54px;
+  height: 90px;
+  left: -27px;
+  top: -80px;
+  background-image: url(/assets/ui/feather.png);
+}
+
+.tool[data-tool='brush']::after {
+  width: 64px;
+  height: 62px;
+  left: -32px;
+  top: -52px;
+  background-image: url(/assets/ui/brush.png);
+}
+
+.tool[data-tool='laser']::after {
+  width: 14px;
+  height: 14px;
+  left: -7px;
+  top: -7px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 10px 4px rgb(255 59 48 / 0.7);
+}
+
+.tool[data-tool='ball']::after {
+  content: '🥎';
+  font-size: 30px;
+  left: -17px;
+  top: -40px;
+}
+
+.room-view[data-mode]:not([data-mode='']) {
+  cursor: none;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgb(27 23 20 / 0.78);
+  color: var(--ink);
+  font-size: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+.ping {
+  position: absolute;
+  width: 46px;
+  height: 20px;
+  margin: -10px 0 0 -23px;
+  border: 2px solid rgb(255 255 255 / 0.85);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ping.is-on {
+  animation: ping 0.7s ease-out;
+}
+
+@keyframes ping {
+  from {
+    opacity: 0.9;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
 }

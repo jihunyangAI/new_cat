@@ -1,17 +1,33 @@
-// 진주의 생활 (화면을 모르는 순수 계산. new_plan.md 4장).
+// 진주의 생활 (화면을 모르는 순수 계산. new_plan.md 4장, 5장).
 // 시각을 넣으면 "어느 방, 어느 자리, 무슨 행동"이 나온다. 방 화면과 집 화면이 같은 결과를 본다.
-// M1: 욕구 없이 바레인 시각에 맞춰 무작위로 지낸다.
+// 진주는 상태 값 4개(배부름, 기운, 즐거움, 깨끗함)와 바레인 시각에 따라 스스로 행동을 고른다.
+// 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
-import { along, pathLength, route, toHouse, type HousePt, type Place } from './house'
+import { along, pathLength, route, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
 import { ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
-/** 가만히 하는 일 */
-export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play'
+/** 가만히 하는 일. eat~toy는 돌봄과 관련된 일 */
+export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play' | 'eat' | 'drink' | 'beg' | 'pet' | 'treat' | 'toy'
 export type Act = StillAct | 'walk' | 'run'
+export type Toy = 'feather' | 'laser' | 'ball'
+
+/** 상태 값 (0 ~ 1, 높을수록 좋다) */
+export interface Needs {
+  /** 배부름 */
+  food: number
+  /** 기운 */
+  energy: number
+  /** 즐거움 (낮으면 심심하다) */
+  fun: number
+  /** 깨끗함 */
+  clean: number
+}
 
 export interface Cat {
+  /** 저장 형식 번호 */
+  v: 1
   /** 지금 있는 곳. 걷는 중이면 출발한 곳 */
   place: Place
   act: Act
@@ -27,6 +43,16 @@ export interface Cat {
     then: StillAct
     thenFor: number
   }
+  /** since 시각의 상태 값 */
+  needs: Needs
+  /** 밥그릇과 물그릇에 남은 양 (0 ~ 1) */
+  bowl: { food: number; water: number }
+  /** 지금 갖고 노는 장난감 (act가 toy이거나 놀러 오는 중일 때) */
+  toy?: Toy
+  /** 쓰다듬는 대신 빗질 중 */
+  brush?: boolean
+  /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
+  begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
   seed: number
 }
@@ -36,15 +62,85 @@ export const SPEED = { walk: 0.06, run: 0.16 }
 
 const SEC = 1000
 const MIN = 60 * SEC
-const DAY = 24 * 60 * MIN
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
 
 /** 시간대별 활발함 (0 졸림 ~ 1 활발) */
 const ENERGY: Record<LightSlot, number> = { morning: 0.7, day: 0.35, sunset: 0.6, night: 0.85, late: 0.08 }
 
+/** 밥 한 끼가 채우는 배부름과 그릇에서 줄어드는 양 */
+const MEAL = 0.55
+const MEAL_FROM_BOWL = 0.34
+const EAT_MS = 20 * SEC
+const TREAT_MS = 9 * SEC
+const PET_MS = 6 * SEC
+/** 장난감 놀이는 이만큼 하면 지친다 */
+const TOY_MS = 45 * SEC
+
 type Surface = Spot['surface'] | 'open'
+
+function clamp01(v: number) {
+  return Math.min(1, Math.max(0, v))
+}
 
 function slotAt(t: number): LightSlot {
   return lightSlot(bahrainClock(new Date(t)).minuteOfDay)
+}
+
+/** 행동별 상태 값의 변화 속도 (1ms당) */
+function rates(cat: Cat): Needs {
+  const asleep = cat.act === 'sleep'
+  const r: Needs = {
+    // 4~5시간이면 배가 꺼진다 (자는 동안은 천천히)
+    food: (asleep ? -0.5 : -1) / (4.5 * HOUR),
+    // 깨어 있으면 서서히 줄고 자면 찬다
+    energy: asleep ? 1 / (2.5 * HOUR) : -1 / (9 * HOUR),
+    // 2~3시간이면 심심해진다
+    fun: asleep ? -1 / (8 * HOUR) : -1 / (2.5 * HOUR),
+    // 2~3일이면 꾀죄죄해진다
+    clean: -1 / (60 * HOUR),
+  }
+  switch (cat.act) {
+    case 'eat':
+      r.food = MEAL / EAT_MS
+      break
+    case 'treat':
+      r.food = 0.12 / TREAT_MS
+      r.fun = 0.1 / TREAT_MS
+      break
+    case 'play':
+      r.fun = 1 / (4 * MIN)
+      r.energy = -1 / (2 * HOUR)
+      break
+    case 'toy':
+      r.fun = 1 / (1.5 * MIN)
+      r.energy = -1 / (1.2 * HOUR)
+      break
+    case 'run':
+      r.fun = 1 / (6 * MIN)
+      r.energy = -1 / (2 * HOUR)
+      break
+    case 'pet':
+      r.fun = 1 / (1.2 * MIN)
+      if (cat.brush) r.clean = 1 / (40 * SEC)
+      break
+    case 'groom':
+      r.clean = 1 / (3 * HOUR)
+      break
+  }
+  return r
+}
+
+/** t 시각의 상태 값 (지금 하는 일이 since부터 이어졌다고 보고 계산) */
+export function needsAt(cat: Cat, t: number): Needs {
+  const dt = Math.max(0, Math.min(t, cat.until) - cat.since)
+  const r = rates(cat)
+  return {
+    food: clamp01(cat.needs.food + r.food * dt),
+    energy: clamp01(cat.needs.energy + r.energy * dt),
+    fun: clamp01(cat.needs.fun + r.fun * dt),
+    clean: clamp01(cat.needs.clean + r.clean * dt),
+  }
 }
 
 /** 행동 하나의 길이 (ms) */
@@ -63,20 +159,38 @@ function duration(act: StillAct, slot: LightSlot, rng: Rng): number {
     case 'sleep':
       // 낮잠은 졸린 시간대일수록 길다
       return slot === 'late' ? between(rng, 20, 60) * MIN : between(rng, 1, 3 + 9 * (1 - ENERGY[slot])) * MIN
+    case 'eat':
+      return EAT_MS
+    case 'drink':
+      return between(rng, 8, 12) * SEC
+    case 'beg':
+      return between(rng, 12, 20) * SEC
+    case 'pet':
+      return PET_MS
+    case 'treat':
+      return TREAT_MS
+    case 'toy':
+      return TOY_MS
   }
 }
 
+/** 지금 얼마나 활발한지: 시간대와 기운을 함께 본다 */
+function liveliness(slot: LightSlot, needs: Needs): number {
+  return ENERGY[slot] * Math.min(1, 0.25 + needs.energy * 1.5)
+}
+
 /** 그 자리에서 할 일 고르기 */
-function pickAct(surface: Surface, slot: LightSlot, rng: Rng): StillAct {
-  const e = ENERGY[slot]
+function pickAct(surface: Surface, e: number, needs: Needs, rng: Rng): StillAct {
   const sleepy = 1 - e
+  const bored = needs.fun < 0.3 ? 2.2 : 1
+  const dirty = needs.clean < 0.35 ? 2 : 1
   let options: [StillAct, number][]
   if (surface === 'window') {
     options = [['window', 3], ['sit', 1], ['loaf', sleepy]]
   } else if (surface === 'soft') {
-    options = [['sleep', 6 * sleepy * sleepy], ['loaf', 1.5], ['groom', 1], ['sit', 0.6]]
+    options = [['sleep', 6 * sleepy * sleepy], ['loaf', 1.5], ['groom', dirty], ['sit', 0.6]]
   } else {
-    options = [['sit', 2], ['groom', 1.5], ['loaf', 1 + sleepy], ['play', 2.5 * e], ['sleep', 1.8 * sleepy * sleepy]]
+    options = [['sit', 2], ['groom', 1.5 * dirty], ['loaf', 1 + sleepy], ['play', 2.5 * e * bored], ['sleep', 1.8 * sleepy * sleepy]]
   }
   return pickWeighted(rng, options, (o) => o[1])[0]
 }
@@ -89,6 +203,15 @@ function floorPlace(room: RoomId, rng: Rng): Place {
   return { room, x: between(rng, 0.16, 0.84), y: between(rng, 0.68, 0.88) }
 }
 
+/** 밥그릇 앞 */
+function bowlsPlace(): Place {
+  for (const id of ROOM_IDS) {
+    const s = ROOMS[id].spots.find((sp) => sp.special === 'bowls')
+    if (s) return spotPlace(id, s)
+  }
+  return spotPlace('r1', ROOMS.r1.spots[0])
+}
+
 function surfaceOf(p: Place): Surface {
   return ROOMS[p.room].spots.find((s) => s.id === p.spot)?.surface ?? 'open'
 }
@@ -98,9 +221,9 @@ function otherRoom(from: RoomId, rng: Rng): RoomId {
 }
 
 /** 다음에 갈 곳 고르기: 졸리면 푹신한 자리를 더 좋아한다 */
-function pickDest(from: Place, room: RoomId, slot: LightSlot, rng: Rng): Place {
-  const sleepy = 1 - ENERGY[slot]
-  const spots: (Spot | null)[] = ROOMS[room].spots.filter((s) => room !== from.room || s.id !== from.spot)
+function pickDest(from: Place, room: RoomId, e: number, slot: LightSlot, rng: Rng): Place {
+  const sleepy = 1 - e
+  const spots: (Spot | null)[] = ROOMS[room].spots.filter((s) => !s.special && (room !== from.room || s.id !== from.spot))
   // null = 바닥 아무 곳
   spots.push(null)
   const choice = pickWeighted(rng, spots, (s) => {
@@ -112,17 +235,35 @@ function pickDest(from: Place, room: RoomId, slot: LightSlot, rng: Rng): Place {
   return choice ? spotPlace(room, choice) : floorPlace(room, rng)
 }
 
-function startWalk(cat: Cat, t: number, dest: Place, run: boolean, slot: LightSlot, rng: Rng, seed: number): Cat {
-  const pts = route(cat.place, dest)
+/** 지금 서 있는 곳 (걷는 중이면 길 위의 그 자리) */
+function herePlace(cat: Cat, now: number): Place {
+  if (!cat.walk) return cat.place
+  const w = whereNow(cat, now)
+  return { room: w.room, x: Math.min(0.94, Math.max(0.06, toRoomX(w.room, w.u))), y: toRoomY(w.room, w.v) }
+}
+
+/** t 시각에 지금 하던 일을 그만두고 새로 시작하는 바탕 */
+function fresh(cat: Cat, t: number, seed = cat.seed): Cat {
+  return { v: 1, place: herePlace(cat, t), act: 'sit', since: t, until: t, needs: needsAt(cat, t), bowl: cat.bowl, begAt: cat.begAt, seed }
+}
+
+/** base의 자리에서 한 가지 일을 한다 */
+function doing(base: Cat, act: StillAct, ms: number): Cat {
+  return { ...base, act, until: base.since + ms }
+}
+
+/** base의 자리에서 dest로 가서 then을 한다 */
+function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
+  const pts = route(base.place, dest)
   const len = pathLength(pts)
-  const then = pickAct(surfaceOf(dest), slot, rng)
+  if (len < 0.004) return doing({ ...base, place: dest }, then, thenFor)
+  // 같은 방 안에서는 느긋하게 걷는다 (방 화면에서는 같은 거리가 훨씬 길게 보인다)
+  const speed = run ? SPEED.run : SPEED.walk * (dest.room === base.place.room ? 0.6 : 1)
   return {
-    place: cat.place,
+    ...base,
     act: run ? 'run' : 'walk',
-    since: t,
-    until: t + (len / (run ? SPEED.run : SPEED.walk)) * SEC,
-    walk: { pts, len, dest, then, thenFor: duration(then, slot, rng) },
-    seed,
+    until: base.since + (len / speed) * SEC,
+    walk: { pts, len, dest, then, thenFor },
   }
 }
 
@@ -131,36 +272,78 @@ function next(cat: Cat, t: number): Cat {
   const rng = rngFrom(cat.seed)
   const seed = Math.floor(rng() * 0xffffffff)
   const slot = slotAt(t)
+  const needs = needsAt(cat, t)
 
   // 도착: 도착한 자리에서 정해 둔 일을 한다
   if (cat.walk) {
-    return { place: cat.walk.dest, act: cat.walk.then, since: t, until: t + cat.walk.thenFor, seed }
+    const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed }
+    let then = cat.walk.then
+    let ms = cat.walk.thenFor
+    if (then === 'eat') {
+      if (cat.bowl.food > 0.05) {
+        here.bowl = { ...cat.bowl, food: Math.max(0, cat.bowl.food - MEAL_FROM_BOWL) }
+      } else {
+        // 그릇이 비었다: 조른다
+        then = 'beg'
+        ms = duration('beg', slot, rng)
+        here.begAt = t
+      }
+    } else if (then === 'drink') {
+      if (cat.bowl.water > 0.05) here.bowl = { ...cat.bowl, water: Math.max(0, cat.bowl.water - 0.2) }
+      else then = 'sit'
+    }
+    return doing(here, then, ms)
   }
 
-  const e = ENERGY[slot]
-  // 자다가 깼을 때: 졸린 시간대면 대개 그대로 더 잔다
-  if (cat.act === 'sleep' && rng() < 0.9 * (1 - e)) {
-    return { place: cat.place, act: 'sleep', since: t, until: t + duration('sleep', slot, rng), seed }
+  const base = fresh(cat, t, seed)
+  const e = liveliness(slot, needs)
+  const hungry = needs.food < 0.3
+
+  if (cat.act === 'sleep') {
+    // 아주 배가 고프고 밥이 있으면 일어나서 먹는다. 아니면 졸린 동안은 대개 그대로 더 잔다
+    const starving = needs.food < 0.12 && cat.bowl.food > 0.05
+    const rested = needs.energy > 0.97 && slot !== 'late'
+    if (!starving && !rested && rng() < 0.9 * (1 - ENERGY[slot])) return doing(base, 'sleep', duration('sleep', slot, rng))
   }
 
+  // 놀다 지쳤다
+  if (cat.act === 'toy') return doing(base, rng() < 0.5 ? 'loaf' : 'groom', duration('loaf', slot, rng) / 3)
+
+  // 밥을 먹고 나면 세수
+  if (cat.act === 'eat' || cat.act === 'treat') return doing(base, 'groom', duration('groom', slot, rng))
+
+  if (hungry) {
+    if (cat.bowl.food > 0.05) return going(base, bowlsPlace(), needs.food < 0.15, 'eat', EAT_MS)
+    // 그릇이 비었으면 가끔 그릇 앞에 가서 조른다 (늦은 밤에는 참는다)
+    if (slot !== 'late' && t - cat.begAt > 10 * MIN && rng() < 0.6) return going(base, bowlsPlace(), false, 'eat', EAT_MS)
+  }
+  if (cat.bowl.water > 0.05 && rng() < 0.05) return going(base, bowlsPlace(), false, 'drink', duration('drink', slot, rng))
+
+  const bored = needs.fun < 0.3 ? 2.5 : 1
   const what = pickWeighted(rng, ['stay', 'spot', 'room', 'zoom'] as const, (w) => {
     if (w === 'stay') return 2
     if (w === 'spot') return 2.5
     if (w === 'room') return 1.6 + e
-    return 1.2 * e * e
+    return 1.2 * e * e * bored
   })
   if (what === 'stay') {
-    let act = pickAct(surfaceOf(cat.place), slot, rng)
+    let act = pickAct(surfaceOf(base.place), e, needs, rng)
     // 같은 일을 연달아 하지 않는다 (자는 것은 예외)
     if (act === cat.act && act !== 'sleep') act = act === 'sit' ? 'groom' : 'sit'
-    return { place: cat.place, act, since: t, until: t + duration(act, slot, rng), seed }
+    return doing(base, act, duration(act, slot, rng))
   }
+  let dest: Place
+  let run = false
   if (what === 'zoom') {
     // 우다다: 다른 방으로 뛰어간다
-    return startWalk(cat, t, floorPlace(otherRoom(cat.place.room, rng), rng), true, slot, rng, seed)
+    dest = floorPlace(otherRoom(base.place.room, rng), rng)
+    run = true
+  } else {
+    dest = pickDest(base.place, what === 'room' ? otherRoom(base.place.room, rng) : base.place.room, e, slot, rng)
+    run = what === 'spot' && rng() < 0.15
   }
-  const room = what === 'room' ? otherRoom(cat.place.room, rng) : cat.place.room
-  return startWalk(cat, t, pickDest(cat.place, room, slot, rng), what === 'spot' && rng() < 0.15, slot, rng, seed)
+  const then = pickAct(surfaceOf(dest), e, needs, rng)
+  return going(base, dest, run, then, duration(then, slot, rng))
 }
 
 /** 처음 시작: 진주 방 침대에서 */
@@ -168,16 +351,39 @@ export function initCat(now: number, seed: number): Cat {
   const bed = ROOMS.r1.spots[0]
   const slot = slotAt(now)
   const rng = rngFrom(seed)
-  const act = pickAct('soft', slot, rng)
+  const needs: Needs = { food: 0.7, energy: 0.8, fun: 0.6, clean: 0.9 }
+  const act = pickAct('soft', liveliness(slot, needs), needs, rng)
   const first = Math.min(duration(act, slot, rng), 20 * SEC)
-  return { place: spotPlace('r1', bed), act, since: now, until: now + first, seed: Math.floor(rng() * 0xffffffff) }
+  return {
+    v: 1,
+    place: spotPlace('r1', bed),
+    act,
+    since: now,
+    until: now + first,
+    needs,
+    bowl: { food: 0.6, water: 0.8 },
+    begAt: 0,
+    seed: Math.floor(rng() * 0xffffffff),
+  }
 }
 
 /** now까지 시간을 흘려보낸다. 꺼 둔 시간이 길면 최근 하루치만 계산한다 */
 export function advance(cat: Cat, now: number): Cat {
   if (now - cat.until > DAY) {
-    const place = cat.walk?.dest ?? cat.place
-    cat = { place, act: 'sit', since: now - DAY, until: now - DAY, seed: cat.seed }
+    // 오래 비웠다: 배고프고 심심하지만 멀쩡하다
+    const days = (now - cat.until) / DAY
+    const from = now - DAY
+    cat = {
+      v: 1,
+      place: cat.walk?.dest ?? cat.place,
+      act: 'sit',
+      since: from,
+      until: from,
+      needs: { food: 0.2, energy: 0.8, fun: 0.25, clean: clamp01(cat.needs.clean - days * 0.4) },
+      bowl: { food: 0, water: 0 },
+      begAt: 0,
+      seed: cat.seed,
+    }
   }
   while (now >= cat.until) cat = next(cat, cat.until)
   return cat
@@ -197,11 +403,97 @@ export interface Where {
 /** 지금 이 순간 어디에 있는지 (걷는 중이면 길 위의 한 점) */
 export function whereNow(cat: Cat, now: number): Where {
   if (cat.walk) {
-    const speed = cat.act === 'run' ? SPEED.run : SPEED.walk
-    const d = Math.min(cat.walk.len, (Math.max(0, now - cat.since) / SEC) * speed)
+    const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
+    const d = cat.walk.len * f
     const p = along(cat.walk.pts, d)
     return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0 }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
   return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false }
+}
+
+// ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----
+
+export type Reply = 'ok' | 'asleep' | 'tired' | 'busy' | 'no'
+
+/** 방의 앞쪽 바닥 가운데 (간식, 놀이를 하러 오는 자리) */
+function frontOf(room: RoomId): Place {
+  return { room, x: 0.5, y: 0.8 }
+}
+
+/** 지금 밥이나 간식을 먹는 중이거나 먹으러 가는 중인가 */
+function eating(cat: Cat): boolean {
+  const a = cat.walk?.then ?? cat.act
+  return a === 'eat' || a === 'treat' || a === 'drink'
+}
+
+/** 밥 주기: 그릇을 채운다. 깨어 있고 배가 덜 찼으면 바로 먹으러 온다 */
+export function feed(cat: Cat, now: number): Cat {
+  cat = advance(cat, now)
+  cat = { ...cat, bowl: { ...cat.bowl, food: 1 } }
+  if (cat.act === 'sleep' || eating(cat) || needsAt(cat, now).food > 0.85) return cat
+  return going(fresh(cat, now), bowlsPlace(), true, 'eat', EAT_MS)
+}
+
+/** 물 주기: 그릇을 채운다. 깨어 있으면 와서 마신다 */
+export function giveWater(cat: Cat, now: number): Cat {
+  cat = advance(cat, now)
+  cat = { ...cat, bowl: { ...cat.bowl, water: 1 } }
+  if (cat.act === 'sleep' || eating(cat)) return cat
+  return going(fresh(cat, now), bowlsPlace(), false, 'drink', 10 * SEC)
+}
+
+/** 간식: 자다가도 일어나서 그 방 앞쪽으로 뛰어온다 */
+export function giveTreat(cat: Cat, now: number, room: RoomId): Cat {
+  cat = advance(cat, now)
+  if (cat.act === 'treat' || cat.walk?.then === 'treat') return cat
+  return going(fresh(cat, now), frontOf(room), true, 'treat', TREAT_MS)
+}
+
+/** 쓰다듬기 (brush면 빗질). 가만히 있을 때만 된다. 자고 있으면 깨우지 않는다 */
+export function pet(cat: Cat, now: number, brush: boolean): { cat: Cat; reply: Reply } {
+  cat = advance(cat, now)
+  if (cat.walk) return { cat, reply: 'busy' }
+  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (eating(cat)) return { cat, reply: 'busy' }
+  // 이미 쓰다듬는 중이면 조금 더 이어진다
+  if (cat.act === 'pet' && !!cat.brush === brush) return { cat: { ...cat, until: now + PET_MS }, reply: 'ok' }
+  return { cat: { ...doing(fresh(cat, now), 'pet', PET_MS), brush }, reply: 'ok' }
+}
+
+/** 장난감 놀이 시작: 그 방 앞쪽으로 와서 논다 */
+export function startToy(cat: Cat, now: number, room: RoomId, toy: Toy): { cat: Cat; reply: Reply } {
+  cat = advance(cat, now)
+  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (needsAt(cat, now).energy < 0.12) return { cat, reply: 'tired' }
+  return { cat: { ...going(fresh(cat, now), frontOf(room), true, 'toy', TOY_MS), toy }, reply: 'ok' }
+}
+
+/** 장난감 놀이 끝 */
+export function stopToy(cat: Cat, now: number): Cat {
+  cat = advance(cat, now)
+  if (cat.act !== 'toy' && cat.walk?.then !== 'toy') return cat
+  return doing(fresh(cat, now), 'sit', 6 * SEC)
+}
+
+/** 부르기: 그 자리로 걸어온다. 자거나 먹는 중이면 안 오고, 가끔은 그냥 안 온다 */
+export function call(cat: Cat, now: number, place: Place): { cat: Cat; reply: Reply } {
+  cat = advance(cat, now)
+  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (eating(cat) || cat.act === 'toy') return { cat, reply: 'busy' }
+  const rng = rngFrom(cat.seed)
+  const seed = Math.floor(rng() * 0xffffffff)
+  if (rng() < 0.2) return { cat: { ...cat, seed }, reply: 'no' }
+  const base = fresh(cat, now, seed)
+  const far = place.room !== base.place.room
+  return { cat: going(base, place, far && rng() < 0.5, 'sit', between(rng, 10, 20) * SEC), reply: 'ok' }
+}
+
+/** 저장해 둔 상태를 읽는다. 형식이 맞지 않으면 null */
+export function reviveCat(raw: unknown): Cat | null {
+  const c = raw as Partial<Cat> | null
+  if (!c || c.v !== 1 || !c.place || !ROOMS[c.place.room] || !c.needs || !c.bowl) return null
+  if (typeof c.since !== 'number' || typeof c.until !== 'number' || typeof c.seed !== 'number') return null
+  if (c.walk && !ROOMS[c.walk.dest?.room]) return null
+  return c as Cat
 }

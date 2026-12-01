@@ -4,12 +4,14 @@
 import metaJson from './data/clipMeta.json'
 import type { RoomId, Surface } from './rooms'
 import { pickWeighted, type Rng } from './rng'
-import type { StillAct } from './sim'
+import type { StillAct, Toy } from './sim'
 
 export interface ClipMeta {
   w: number
   h: number
   duration: number
+  /** 클립 전체에서 진주가 지나가는 범위 (px: 왼쪽, 위, 오른쪽, 아래) */
+  union: [number, number, number, number]
   /** 발이 닿는 높이, 몸 가운데 (영상 크기 대비 비율) */
   footY: number
   centerX: number
@@ -104,6 +106,43 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a051-scratcher', w: 1.5, rooms: ['r1'] },
     { id: 'a050-cup-tap', w: 1.5, rooms: ['r5'] },
   ],
+  // 돌봄 (new_plan.md 5장)
+  eat: [{ id: 'a027-eat', w: 1, scale: 0.82 }],
+  drink: [{ id: 'a015-drink', w: 1, scale: 0.82 }],
+  beg: [
+    { id: 'a029-meow-food', w: 3 },
+    { id: 'a030-empty-bowl', w: 2, scale: 0.85 },
+  ],
+  pet: [
+    { id: 'a063-purr-pet', w: 4 },
+    { id: 'a064-chin-up', w: 2 },
+    { id: 'a066-belly-pet', w: 1, surfaces: FLOORISH },
+    { id: 'a065-belly-trap', w: 0.6, surfaces: FLOORISH },
+    { id: 'a062-knead', w: 1.5, surfaces: ['soft'] },
+  ],
+  treat: [{ id: 'a032-churu', w: 1 }],
+  // 장난감 놀이는 TOY_CLIPS에서 고른다 (장난감이 정해지지 않았을 때만 이것을 쓴다)
+  toy: [{ id: 'a034-butt-wiggle', w: 1 }],
+}
+
+/** 장난감별 놀이 클립 */
+export const TOY_CLIPS: Record<Toy, ClipUse[]> = {
+  feather: [
+    { id: 'a034-butt-wiggle', w: 2 },
+    { id: 'a035-pounce', w: 2 },
+    { id: 'a036-jump-catch', w: 2 },
+    { id: 'a041-bunny-kick', w: 1 },
+  ],
+  laser: [
+    { id: 'a037-laser', w: 3 },
+    { id: 'a038-laser-where', w: 2 },
+    { id: 'a034-butt-wiggle', w: 1 },
+  ],
+  ball: [
+    { id: 'a039-ball-dribble', w: 3 },
+    { id: 'a040-fetch-drop', w: 2 },
+    { id: 'a035-pounce', w: 1 },
+  ],
 }
 
 export function clipUrl(id: string): string {
@@ -117,8 +156,8 @@ export function clipsFor(act: StillAct, room: RoomId, surface: Surface): ClipUse
 }
 
 /** 클립 하나 고르기. 방금 쓴 것(last)은 되도록 피한다 */
-export function pickClip(act: StillAct, room: RoomId, surface: Surface, last: string, rng: Rng): ClipUse {
-  const fit = clipsFor(act, room, surface)
+export function pickClip(act: StillAct, room: RoomId, surface: Surface, last: string, rng: Rng, toy?: Toy): ClipUse {
+  const fit = act === 'toy' && toy ? TOY_CLIPS[toy] : clipsFor(act, room, surface)
   const fresh = fit.filter((c) => c.id !== last)
   return pickWeighted(rng, fresh.length ? fresh : fit, (c) => c.w)
 }
@@ -126,6 +165,6 @@ export function pickClip(act: StillAct, room: RoomId, surface: Surface, last: st
 /** 목록에 있는 모든 클립 (테스트용) */
 export function allClipIds(): string[] {
   const ids = new Set<string>([WALK_CLIP, RUN_CLIP])
-  for (const list of Object.values(AMBIENT)) for (const c of list) ids.add(c.id)
+  for (const list of [...Object.values(AMBIENT), ...Object.values(TOY_CLIPS)]) for (const c of list) ids.add(c.id)
   return [...ids]
 }

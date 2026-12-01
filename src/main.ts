@@ -7,7 +7,7 @@ import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
 import { SOUNDS, play, setMuted, suspendAudio, unlockAudio } from './sound'
 import { ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
-import { advance, initCat, whereNow } from './sim'
+import { advance, call, feed, giveTreat, giveWater, initCat, needsAt, pet, reviveCat, startToy, stopToy, whereNow, type Cat, type Needs, type Toy } from './sim'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
 // ---- 상태 ----
@@ -45,7 +45,23 @@ function nowMinute(): number {
   return bahrainClock(new Date(gameNow())).minuteOfDay
 }
 
-let cat = initCat(gameNow(), (Math.random() * 0xffffffff) >>> 0)
+/** 확인용 주소(?at, ?speed)로 열었는가. 그때는 저장한 진주를 쓰지도 덮어쓰지도 않는다 */
+const debugRun = params.has('at') || params.has('speed')
+const SAVE_KEY = 'pearl.cat'
+
+function loadCat(): Cat {
+  if (!debugRun) {
+    try {
+      const saved = reviveCat(JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'))
+      if (saved) return advance(saved, gameNow())
+    } catch {
+      // 저장한 것이 깨졌으면 새로 시작한다
+    }
+  }
+  return initCat(gameNow(), (Math.random() * 0xffffffff) >>> 0)
+}
+
+let cat = loadCat()
 
 // ---- 화면 만들기 ----
 
@@ -125,6 +141,48 @@ const houseCat = createHouseCat(houseView)
 // 아래 줄: 제목, 바레인 시각, 설정
 const bar = el('footer', 'bar', app)
 const title = el('div', 'bar-title', bar)
+
+// 돌봄 버튼 (new_plan.md 5장)
+const careRow = el('div', 'care', bar)
+type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush'
+const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮' }
+const careButtons = {} as Record<CareId, HTMLButtonElement>
+for (const id of Object.keys(CARE_ICON) as CareId[]) {
+  const b = el('button', 'care-btn', careRow)
+  b.type = 'button'
+  b.dataset.care = id
+  el('span', 'care-icon', b).textContent = CARE_ICON[id]
+  el('span', 'care-label', b)
+  careButtons[id] = b
+}
+// 장난감 고르기
+const toyMenu = el('div', 'toy-menu', app)
+toyMenu.hidden = true
+const TOY_ICON: Record<Toy, string> = { feather: '🪶', laser: '🔴', ball: '🥎' }
+const toyButtons = (Object.keys(TOY_ICON) as Toy[]).map((id) => {
+  const b = el('button', 'care-btn', toyMenu)
+  b.type = 'button'
+  el('span', 'care-icon', b).textContent = TOY_ICON[id]
+  el('span', 'care-label', b)
+  b.addEventListener('click', () => {
+    toyMenu.hidden = true
+    beginToy(id)
+  })
+  return { id, b }
+})
+
+// 상태 값 4칸
+const meterRow = el('div', 'meters', bar)
+const NEED_ICON: Record<keyof Needs, string> = { food: '🍚', energy: '⚡', fun: '🧶', clean: '✨' }
+const meters = (Object.keys(NEED_ICON) as (keyof Needs)[]).map((id) => {
+  const m = el('div', 'meter', meterRow)
+  m.setAttribute('role', 'meter')
+  m.setAttribute('aria-valuemin', '0')
+  m.setAttribute('aria-valuemax', '100')
+  el('span', 'meter-icon', m).textContent = NEED_ICON[id]
+  const fill = el('i', '', el('span', 'meter-bar', m))
+  return { id, m, fill }
+})
 const clock = el('div', 'bar-clock', bar)
 const clockLabel = el('span', 'clock-label', clock)
 const clockTime = el('span', 'clock-time', clock)
@@ -192,6 +250,200 @@ function showRoom(id: RoomId) {
   if (audioOpen && slot) ambience.set(viewRoom, slot)
   drawRoom()
 }
+
+// ---- 돌보기 (new_plan.md 5장) ----
+
+/** 지금 손에 든 것: 장난감이나 빗 */
+let mode: Toy | 'brush' | null = null
+const tool = el('div', 'tool', roomView)
+tool.hidden = true
+const toast = el('div', 'toast', roomView)
+toast.hidden = true
+let toastTimer = 0
+
+function showToast(text: string, ms = 2200) {
+  toast.textContent = text
+  toast.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => (toast.hidden = true), ms)
+}
+
+function setMode(next: Toy | 'brush' | null) {
+  mode = next
+  tool.hidden = true
+  tool.dataset.tool = next ?? ''
+  roomView.dataset.mode = next ?? ''
+  careButtons.play.classList.toggle('is-on', next !== null && next !== 'brush')
+  careButtons.brush.classList.toggle('is-on', next === 'brush')
+  drawCareLabels()
+}
+
+function beginToy(toy: Toy) {
+  const r = startToy(cat, gameNow(), viewRoom, toy)
+  cat = r.cat
+  if (r.reply === 'asleep') return showToast(t('toast.sleeping'))
+  if (r.reply === 'tired') return showToast(t('toast.tired'))
+  follow = true
+  setMode(toy)
+  showToast(t('hint.toy'))
+}
+
+function endToy() {
+  cat = stopToy(cat, gameNow())
+  setMode(null)
+}
+
+careButtons.food.addEventListener('click', () => {
+  cat = feed(cat, gameNow())
+  if (audioOpen) void play('kibble-pour', { volume: 0.7 })
+  showToast(cat.act === 'sleep' ? `${t('toast.bowlFood')} · ${t('toast.sleeping')}` : t('toast.bowlFood'))
+})
+careButtons.water.addEventListener('click', () => {
+  cat = giveWater(cat, gameNow())
+  showToast(t('toast.bowlWater'))
+})
+careButtons.treat.addEventListener('click', () => {
+  if (mode && mode !== 'brush') endToy()
+  cat = giveTreat(cat, gameNow(), viewRoom)
+  follow = true
+})
+careButtons.play.addEventListener('click', () => {
+  if (mode && mode !== 'brush') return endToy()
+  toyMenu.hidden = !toyMenu.hidden
+})
+careButtons.brush.addEventListener('click', () => {
+  toyMenu.hidden = true
+  if (mode === 'brush') return setMode(null)
+  if (mode) endToy()
+  setMode('brush')
+  showToast(t('hint.brush'))
+})
+
+/** 화면의 점 → 방 그림 위의 점 (CSS px와 비율) */
+function boardPoint(e: PointerEvent) {
+  const r = roomBoard.getBoundingClientRect()
+  const x = e.clientX - r.left
+  const y = e.clientY - r.top
+  return { x, y, fx: x / r.width, fy: y / r.height }
+}
+
+let pressed = false
+let lastStrokeAt = 0
+let lastSwishAt = 0
+
+/** 쓰다듬기나 빗질 한 번 */
+function stroke() {
+  const ts = performance.now()
+  if (ts - lastStrokeAt < 700) return
+  lastStrokeAt = ts
+  const r = pet(cat, gameNow(), mode === 'brush')
+  cat = r.cat
+  if (r.reply === 'asleep') {
+    // 자는 진주는 깨우지 않는다. 골골 소리만 낸다
+    if (audioOpen) void play('purr', { volume: 0.35 })
+    showToast(t('toast.sleeping'), 1400)
+  }
+}
+
+function moveTool(e: PointerEvent) {
+  if (!mode) return
+  const v = roomView.getBoundingClientRect()
+  tool.hidden = false
+  tool.style.transform = `translate(${e.clientX - v.left}px, ${e.clientY - v.top}px)`
+  if (mode === 'brush') return
+  const p = boardPoint(e)
+  const w = whereNow(cat, gameNow())
+  if (w.room === viewRoom) roomCat.lookAt(p.fx, cat.walk?.dest.x ?? cat.place.x)
+  const ts = performance.now()
+  if (mode === 'feather' && audioOpen && ts - lastSwishAt > 900 && Math.abs(e.movementX) + Math.abs(e.movementY) > 18) {
+    lastSwishAt = ts
+    void play('wand-swish', { volume: 0.35, pan: p.fx * 2 - 1 })
+  }
+}
+
+roomView.addEventListener('pointerdown', (e) => {
+  if (e.target instanceof HTMLButtonElement) return
+  toyMenu.hidden = true
+  pressed = true
+  moveTool(e)
+  const p = boardPoint(e)
+  if (mode && mode !== 'brush') return
+  if (roomCat.hit(p.x, p.y)) return stroke()
+  if (mode === 'brush') return
+  // 바닥을 누르면 진주를 그리로 부른다
+  if (p.fy < 0.58) return
+  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.9, Math.max(0.1, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
+  cat = r.cat
+  if (r.reply === 'asleep') showToast(t('toast.sleeping'), 1400)
+  ping.style.left = `${p.x}px`
+  ping.style.top = `${p.y}px`
+  ping.classList.remove('is-on')
+  void ping.offsetWidth
+  ping.classList.add('is-on')
+})
+roomView.addEventListener('pointermove', (e) => {
+  moveTool(e)
+  if (!pressed || (mode && mode !== 'brush')) return
+  const p = boardPoint(e)
+  if (roomCat.hit(p.x, p.y)) stroke()
+})
+for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
+  roomView.addEventListener(type, (e) => {
+    pressed = false
+    // 손가락을 떼면 도구를 숨긴다 (마우스는 방 화면을 벗어날 때만)
+    if (e.pointerType !== 'mouse' || type === 'pointerleave') tool.hidden = true
+  })
+}
+/** 부른 자리 표시 */
+const ping = el('div', 'ping', roomBoard)
+
+function drawMeters() {
+  const n = needsAt(cat, gameNow())
+  for (const { id, m, fill } of meters) {
+    const pct = Math.round(n[id] * 100)
+    fill.style.width = `${pct}%`
+    m.classList.toggle('is-low', n[id] < 0.3)
+    m.setAttribute('aria-valuenow', String(pct))
+  }
+  careButtons.food.style.setProperty('--level', String(cat.bowl.food))
+  careButtons.water.style.setProperty('--level', String(cat.bowl.water))
+  // 진주가 지쳐서 놀이를 그만뒀으면 장난감을 내려놓는다
+  if (mode && mode !== 'brush' && cat.act !== 'toy' && cat.walk?.then !== 'toy') setMode(null)
+}
+
+function drawCareLabels() {
+  const toyOn = mode !== null && mode !== 'brush'
+  const label: Record<CareId, string> = {
+    food: t('care.food'),
+    water: t('care.water'),
+    treat: t('care.treat'),
+    play: toyOn ? t('care.done') : t('care.play'),
+    brush: mode === 'brush' ? t('care.done') : t('care.brush'),
+  }
+  for (const id of Object.keys(careButtons) as CareId[]) {
+    careButtons[id].querySelector('.care-label')!.textContent = label[id]
+    careButtons[id].setAttribute('aria-label', label[id])
+  }
+  for (const { id, b } of toyButtons) b.querySelector('.care-label')!.textContent = t(`toy.${id}`)
+  for (const { id, m } of meters) {
+    m.setAttribute('aria-label', t(`need.${id}`))
+    m.title = t(`need.${id}`)
+  }
+}
+
+// ---- 저장: 진주의 상태를 브라우저에 남긴다 (확인용 주소로 열었을 때는 저장하지 않는다) ----
+
+function saveCat() {
+  if (debugRun) return
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(cat))
+  } catch {
+    // 저장소가 가득 찼거나 막혀 있으면 이번 실행 동안만 유지
+  }
+}
+setInterval(saveCat, 5000)
+addEventListener('pagehide', saveCat)
+document.addEventListener('visibilitychange', () => document.hidden && saveCat())
 
 // 가끔 야옹: 깨어 있을 때 몇 분에 한 번. 다른 방에 있으면 멀리서 작게 들린다
 let nextMeowAt = performance.now() + 20_000 + Math.random() * 40_000
@@ -269,6 +521,7 @@ function drawTexts() {
   soundBtn.textContent = soundOn ? `🔊 ${t('settings.soundOn')}` : `🔇 ${t('settings.soundOff')}`
   soundBtn.classList.toggle('is-on', soundOn)
   creditsTitle.textContent = t('settings.credits')
+  drawCareLabels()
   for (const { id, b } of langButtons) b.classList.toggle('is-on', id === lang)
   for (const [id, b] of roomButtons) b.setAttribute('aria-label', ROOMS[id].name[lang])
   if (slot) clockSlot.textContent = t(`slot.${slot}`)
@@ -286,6 +539,8 @@ function placeRoom() {
 
 new ResizeObserver(placeRoom).observe(roomView)
 onLang(drawTexts)
+drawMeters()
+setInterval(drawMeters, 500)
 drawClock()
 setInterval(drawClock, speed > 1 ? 500 : 15_000)
 requestAnimationFrame(tick)
