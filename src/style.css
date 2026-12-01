@@ -1,0 +1,260 @@
+/* 화면 배치 (new_plan.md 3.3)
+   가로 화면: 왼쪽 방(9:16) + 오른쪽 집(1:1), 같은 높이.
+   세로 화면: 위쪽 집(1:1) + 아래쪽 방(남는 높이, 진주 주변만). */
+
+:root {
+  --bar: 52px;
+  --bg: #1b1714;
+  --ink: #f4ece0;
+  --ink-dim: #b9aa97;
+  --gold: #c9a86a;
+  --panel: #2a2420;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans KR', 'Noto Sans Arabic', sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ---- 두 칸 ---- */
+
+.stage {
+  /* 그림은 좌우 배치를 뒤집지 않는다 (아랍어에서도 왼쪽 방, 오른쪽 집) */
+  direction: ltr;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  /* 두 그림을 같은 높이로 나란히: 폭 합 = 높이 × (9/16 + 1) */
+  --h: min(100dvh - var(--bar), 100vw / 1.5625);
+}
+
+.room-view,
+.house-view {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  height: var(--h);
+}
+
+.room-view {
+  aspect-ratio: 9 / 16;
+}
+
+.house-view {
+  aspect-ratio: 1;
+}
+
+.room-img {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  display: block;
+}
+
+.house-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .stage {
+    flex-direction: column-reverse;
+    justify-content: flex-start;
+    /* 집 그림이 높이의 절반 남짓까지만 쓰고, 나머지는 방 */
+    --w: min(100vw, (100dvh - var(--bar)) * 0.56);
+  }
+
+  .house-view {
+    width: var(--w);
+    height: auto;
+  }
+
+  .room-view {
+    width: var(--w);
+    height: auto;
+    aspect-ratio: auto;
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: calc(var(--w) * 16 / 9);
+  }
+}
+
+/* ---- 방 이름표 ---- */
+
+.room-tag {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(27 23 20 / 0.62);
+  color: var(--ink);
+  font-size: 14px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* ---- 집 화면의 방 칸 (누르면 방 화면이 그 방으로) ---- */
+
+.house-room {
+  position: absolute;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s;
+}
+
+@media (hover: hover) {
+  .house-room:hover {
+    border-color: rgb(255 255 255 / 0.55);
+  }
+}
+
+.house-room.is-viewing {
+  border-color: var(--gold);
+  box-shadow:
+    0 0 0 1px rgb(27 23 20 / 0.5),
+    0 0 14px rgb(201 168 106 / 0.75);
+}
+
+.house-room:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---- 아래 줄 ---- */
+
+.bar {
+  flex: none;
+  height: var(--bar);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  background: var(--panel);
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.bar-title {
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bar-clock {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+
+.clock-time {
+  font-size: 16px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-gear {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.bar-gear:active {
+  background: rgb(255 255 255 / 0.1);
+}
+
+@media (max-width: 420px) {
+  .clock-label {
+    display: none;
+  }
+}
+
+/* ---- 설정 창 ---- */
+
+.sheet {
+  width: min(340px, calc(100vw - 32px));
+  padding: 20px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.sheet h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lang-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lang-btn,
+.sheet-close {
+  min-height: 46px;
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.lang-btn.is-on {
+  border-color: var(--gold);
+  background: rgb(201 168 106 / 0.18);
+}
+
+.sheet-close {
+  width: 100%;
+  margin-top: 16px;
+  border: 0;
+  background: rgb(255 255 255 / 0.08);
+}

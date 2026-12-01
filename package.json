@@ -1,0 +1,18 @@
+{
+  "name": "new-cat",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "진주 · Pearl - a comforting cat game",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

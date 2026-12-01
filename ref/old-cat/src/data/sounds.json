@@ -1,0 +1,486 @@
+{
+ "meow-greet": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "meow-greet-1.mp3",
+    "duration": 1.053,
+    "source": "Wikimedia Commons · freemaster2",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File%3AMeow_of_a_Siamese_cat_-_freemaster2.wav"
+   },
+   {
+    "file": "meow-greet-2.mp3",
+    "duration": 1.25,
+    "source": "Wikimedia Commons · Yair Haklai",
+    "license": "CC BY-SA 4.0",
+    "page": "https://commons.wikimedia.org/wiki/File%3AAudio_file_of_cat_meowing.ogg"
+   },
+   {
+    "file": "meow-greet-3.mp3",
+    "duration": 1.05,
+    "source": "Wikimedia Commons · Yair Haklai",
+    "license": "CC BY-SA 4.0",
+    "page": "https://commons.wikimedia.org/wiki/File%3AAudio_file_of_cat_meowing.ogg"
+   },
+   {
+    "file": "meow-greet-4.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "meow-answer": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "meow-answer-1.mp3",
+    "duration": 0.98,
+    "source": "Wikimedia Commons · Yair Haklai",
+    "license": "CC BY-SA 4.0",
+    "page": "https://commons.wikimedia.org/wiki/File%3AAudio_file_of_cat_meowing.ogg"
+   },
+   {
+    "file": "meow-answer-2.mp3",
+    "duration": 0.97,
+    "source": "Wikimedia Commons · Yair Haklai",
+    "license": "CC BY-SA 4.0",
+    "page": "https://commons.wikimedia.org/wiki/File%3AAudio_file_of_cat_meowing.ogg"
+   },
+   {
+    "file": "meow-answer-3.mp3",
+    "duration": 0.893,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "meow-beg": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "meow-beg-1.mp3",
+    "duration": 1.291,
+    "source": "Wikimedia Commons · Heismark",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3AMeow_of_a_pleading_cat.oga"
+   },
+   {
+    "file": "meow-beg-2.mp3",
+    "duration": 1.254,
+    "source": "Wikimedia Commons · Heismark",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3AMeow_of_a_pleading_cat.oga"
+   },
+   {
+    "file": "meow-beg-3.mp3",
+    "duration": 0.931,
+    "source": "Wikimedia Commons · Heismark",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3AMeow_of_a_pleading_cat.oga"
+   },
+   {
+    "file": "meow-beg-4.mp3",
+    "duration": 1.939,
+    "source": "Wikimedia Commons · Heismark",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3AMeow_of_a_pleading_cat.oga"
+   }
+  ]
+ },
+ "trill": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "trill-1.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "grumble": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "grumble-1.mp3",
+    "duration": 1.953,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "chatter": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "chatter-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "hiss": {
+  "kind": "voice",
+  "files": [
+   {
+    "file": "hiss-1.mp3",
+    "duration": 2.312,
+    "source": "Wikimedia Commons · Zabuhailo",
+    "license": "CC0",
+    "page": "https://commons.wikimedia.org/wiki/File%3ACat_hissing_-_Zabuhailo.wav"
+   }
+  ]
+ },
+ "purr": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "purr-1.mp3",
+    "duration": 8.725,
+    "source": "Wikimedia Commons · jim_mowatt",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3APurring_cat_bertie.ogg"
+   },
+   {
+    "file": "purr-2.mp3",
+    "duration": 10.681,
+    "source": "Wikimedia Commons · Adam Cuerden",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3AWhiskers%27_purr.ogg"
+   },
+   {
+    "file": "purr-3.mp3",
+    "duration": 9.782,
+    "source": "Wikimedia Commons · Mysid",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3APurring_cat.oga"
+   }
+  ]
+ },
+ "yawn": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "yawn-1.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "sneeze": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "sneeze-1.mp3",
+    "duration": 0.348,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "sniff": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "sniff-1.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "eat": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "eat-1.mp3",
+    "duration": 4.0,
+    "source": "Wikimedia Commons · admin_phpbb",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3ACat_eating_noisily.ogg"
+   },
+   {
+    "file": "eat-2.mp3",
+    "duration": 4.0,
+    "source": "Wikimedia Commons · admin_phpbb",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3ACat_eating_noisily.ogg"
+   },
+   {
+    "file": "eat-3.mp3",
+    "duration": 4.0,
+    "source": "Wikimedia Commons · admin_phpbb",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File%3ACat_eating_noisily.ogg"
+   }
+  ]
+ },
+ "drink": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "drink-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "groom": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "groom-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "step-wood": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "step-wood-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "step-marble": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "step-marble-1.mp3",
+    "duration": 2.623,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "scratcher": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "scratcher-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "drop-small": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "drop-small-1.mp3",
+    "duration": 1.455,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "kibble-pour": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "kibble-pour-1.mp3",
+    "duration": 1.192,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "wand-swish": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "wand-swish-1.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-ac": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-ac-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-birds": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-birds-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-night": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-night-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "plane": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "plane-1.mp3",
+    "duration": 8.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-rain": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-rain-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-wind": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-wind-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-coffee": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-coffee-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-sisters": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-sisters-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-roof": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-roof-1.mp3",
+    "duration": 10.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "amb-clock": {
+  "kind": "loop",
+  "files": [
+   {
+    "file": "amb-clock-1.mp3",
+    "duration": 8.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "glass-clink": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "glass-clink-1.mp3",
+    "duration": 1.528,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "paper-rustle": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "paper-rustle-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "box-hop": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "box-hop-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "land-thump": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "land-thump-1.mp3",
+    "duration": 2.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "bell-ball": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "bell-ball-1.mp3",
+    "duration": 0.429,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ },
+ "bean-rustle": {
+  "kind": "sfx",
+  "files": [
+   {
+    "file": "bean-rustle-1.mp3",
+    "duration": 3.0,
+    "source": "AI generated (Higgsfield · Mirelo SFX)",
+    "license": "generated for this app"
+   }
+  ]
+ }
+}

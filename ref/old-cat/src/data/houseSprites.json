@@ -1,0 +1,83 @@
+{
+ "walk": {
+  "frames": 16,
+  "fps": 14,
+  "w": 161,
+  "h": 128,
+  "footY": 0.9825,
+  "centerX": 0.5294,
+  "bodyW": 0.7712
+ },
+ "run": {
+  "frames": 16,
+  "fps": 18,
+  "w": 159,
+  "h": 128,
+  "footY": 0.9864,
+  "centerX": 0.5039,
+  "bodyW": 0.698
+ },
+ "sit": {
+  "frames": 12,
+  "fps": 6,
+  "w": 85,
+  "h": 128,
+  "footY": 0.9919,
+  "centerX": 0.5009,
+  "bodyW": 0.9738
+ },
+ "loaf": {
+  "frames": 8,
+  "fps": 4,
+  "w": 170,
+  "h": 128,
+  "footY": 0.9843,
+  "centerX": 0.4993,
+  "bodyW": 0.9749
+ },
+ "sleep": {
+  "frames": 8,
+  "fps": 3,
+  "w": 157,
+  "h": 128,
+  "footY": 0.9259,
+  "centerX": 0.5014,
+  "bodyW": 0.9785
+ },
+ "groom": {
+  "frames": 12,
+  "fps": 8,
+  "w": 93,
+  "h": 128,
+  "footY": 0.9916,
+  "centerX": 0.5233,
+  "bodyW": 0.9268
+ },
+ "play": {
+  "frames": 12,
+  "fps": 10,
+  "w": 204,
+  "h": 128,
+  "footY": 0.9772,
+  "centerX": 0.4262,
+  "bodyW": 0.8274
+ },
+ "window": {
+  "frames": 8,
+  "fps": 4,
+  "w": 108,
+  "h": 128,
+  "footY": 0.9861,
+  "centerX": 0.5853,
+  "bodyW": 0.7773
+ },
+ "eat": {
+  "frames": 12,
+  "fps": 8,
+  "w": 166,
+  "h": 128,
+  "footY": 0.9855,
+  "centerX": 0.5158,
+  "bodyW": 0.9429
+ }
+}
