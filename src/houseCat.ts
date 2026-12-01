@@ -61,6 +61,10 @@ export function createHouseCat(parent: HTMLElement) {
   for (const id of Object.keys(SPRITES)) new Image().src = `/assets/house/${id}.webp`
 
   let cur: SpriteId | null = null
+  let curAct: Act | null = null
+  /** 잠깐 띄우는 말풍선 (야옹)과 그것이 끝나는 화면 시각 */
+  let said = ''
+  let saidUntil = 0
   let frame = 0
   let lastFrameAt = 0
 
@@ -73,7 +77,7 @@ export function createHouseCat(parent: HTMLElement) {
       frame = 0
       lastFrameAt = ts
       body.style.backgroundImage = `url(/assets/house/${id}.webp)`
-      bubble.textContent = BUBBLE[w.act] ?? ''
+      curAct = w.act
       el.dataset.act = w.act
     }
     if (ts - lastFrameAt > 1000 / info.fps) {
@@ -89,7 +93,15 @@ export function createHouseCat(parent: HTMLElement) {
     body.style.transform = w.left ? 'scaleX(-1)' : ''
     el.style.transform = `translate(${w.u * side - info.centerX * width}px, ${w.v * side - info.footY * height}px)`
     el.dataset.room = w.room
+    const text = ts < saidUntil ? said : (curAct && BUBBLE[curAct]) || ''
+    if (bubble.textContent !== text) bubble.textContent = text
   }
 
-  return { draw }
+  /** 머리 위에 잠깐 띄운다 */
+  function say(text: string, ms: number) {
+    said = text
+    saidUntil = performance.now() + ms
+  }
+
+  return { draw, say }
 }

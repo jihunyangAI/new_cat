@@ -347,3 +347,31 @@ body {
   border: 0;
   background: rgb(255 255 255 / 0.08);
 }
+
+.sheet h2:not(:first-child) {
+  margin-top: 18px;
+}
+
+.sheet .lang-btn {
+  width: 100%;
+}
+
+.credits {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.credits summary {
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.credits ul {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+}
+
+.credits a {
+  color: var(--ink-dim);
+}

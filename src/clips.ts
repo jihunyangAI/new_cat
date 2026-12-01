@@ -54,6 +54,9 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a006-loaf', w: 5 },
     { id: 'a072-tail-thump', w: 1.5 },
     { id: 'a095-majlis-guest', w: 3, rooms: ['r5'] },
+    // 작은 버릇: 하품, 느린 눈 깜빡임
+    { id: 'a001-yawn', w: 1 },
+    { id: 'a059-slow-blink', w: 1 },
   ],
   groom: [
     { id: 'a004-face-wash', w: 3 },
@@ -69,6 +72,12 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a059-slow-blink', w: 1.5 },
     { id: 'a093-plane-ear', w: 1 },
     { id: 'a077-flehmen', w: 0.3 },
+    // 작은 버릇: 야옹, 재채기, 기지개, 몸 털기
+    { id: 'a029-meow-food', w: 0.9 },
+    { id: 'a080-sneeze', w: 0.4 },
+    { id: 'a002-stretch', w: 0.8, surfaces: FLOORISH },
+    { id: 'a003-hind-stretch', w: 0.6, surfaces: FLOORISH },
+    { id: 'a010-shake', w: 0.5, surfaces: FLOORISH },
     // 부엌: 냉장고 앞 대기, 드립커피 구경, 원두 봉지 소리
     { id: 'a033-fridge-wait', w: 3, surfaces: FLOOR, rooms: ['r4'] },
     { id: 'a088-coffee-watch', w: 2.5, rooms: ['r4'] },

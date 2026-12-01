@@ -52,6 +52,8 @@ interface Playing {
   started: number
 }
 
+export type ClipListener = (clip: string | null, kind: Scene['kind'], pos: Pos | null) => void
+
 function makeVideo(holder: HTMLElement): HTMLVideoElement {
   const v = document.createElement('video')
   v.muted = true
@@ -180,6 +182,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   }
 
   let currentRoom: RoomId = 'r1'
+  let onClip: ClipListener = () => {}
+  let shown = false
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
   function resize(w: number, h: number) {
@@ -247,6 +251,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         pending = null
         if (p.kind === 'still') lastClip = p.clip
         canvas.dataset.clip = p.clip
+        shown = true
+        onClip(p.clip, p.kind, p.pos)
       }
     }
 
@@ -259,9 +265,24 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     if (prev) layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity: 1 - (ts - prev.fadeStart) / FADE_MS, flip: prev.p.flip })
     if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: Math.min(1, (ts - curFadeStart) / FADE_MS), flip: cur.flip })
     renderer.draw(layers)
-    if (!cur) canvas.dataset.clip = ''
+    if (!cur) {
+      canvas.dataset.clip = ''
+      if (shown) {
+        shown = false
+        onClip(null, 'still', null)
+      }
+    }
     return scene ? scene.pos : null
   }
 
-  return { draw, resize, setSlot, ok: renderer !== null }
+  return {
+    draw,
+    resize,
+    setSlot,
+    ok: renderer !== null,
+    /** 새 클립이 화면에 나올 때 부른다 (소리용). clip이 null이면 진주가 사라진 것 */
+    set onClip(fn: ClipListener) {
+      onClip = fn
+    },
+  }
 }
