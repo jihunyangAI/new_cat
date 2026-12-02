@@ -31,6 +31,8 @@ export interface ClipUse {
   /** 이 자리에서만 (없으면 어디서나) */
   surfaces?: Surface[]
   rooms?: RoomId[]
+  /** 이 방에서는 쓰지 않는다 */
+  not?: RoomId[]
   /** 크기 보정 (1 = 그대로) */
   scale?: number
 }
@@ -74,6 +76,8 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a011-blep', w: 0.8 },
   ],
   sit: [
+    // 소풍: 풀 냄새 맡기
+    { id: 'a101-sniff-grass', w: 7, surfaces: FLOOR, rooms: ['r11'] },
     { id: 'a008-look-around', w: 3 },
     { id: 'a009-ear-radar', w: 2 },
     { id: 'a012-stare', w: 2 },
@@ -103,13 +107,15 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a092-plane-watch', w: 2.5, rooms: ['r9'] },
   ],
   play: [
+    // 소풍: 나비 쫓기
+    { id: 'a102-butterfly', w: 14, rooms: ['r11'] },
     { id: 'a034-butt-wiggle', w: 2 },
     { id: 'a035-pounce', w: 2 },
     { id: 'a036-jump-catch', w: 1 },
-    { id: 'a039-ball-dribble', w: 2 },
-    { id: 'a041-bunny-kick', w: 1.5 },
+    { id: 'a039-ball-dribble', w: 2, not: ['r11'] },
+    { id: 'a041-bunny-kick', w: 1.5, not: ['r11'] },
     { id: 'a044-box', w: 1, rooms: ['r1', 'r2', 'r6'] },
-    { id: 'a046-paper-bag', w: 1 },
+    { id: 'a046-paper-bag', w: 1, not: ['r11'] },
     { id: 'a051-scratcher', w: 1.5, rooms: ['r1'] },
     { id: 'a050-cup-tap', w: 1.5, rooms: ['r5'] },
   ],
@@ -169,7 +175,7 @@ export function clipUrl(id: string): string {
 
 /** 이 방, 이 자리에서 쓸 수 있는 클립 */
 export function clipsFor(act: StillAct, room: RoomId, surface: Surface): ClipUse[] {
-  const fit = AMBIENT[act].filter((c) => (!c.surfaces || c.surfaces.includes(surface)) && (!c.rooms || c.rooms.includes(room)))
+  const fit = AMBIENT[act].filter((c) => (!c.surfaces || c.surfaces.includes(surface)) && (!c.rooms || c.rooms.includes(room)) && !c.not?.includes(room))
   return fit.length ? fit : AMBIENT[act]
 }
 

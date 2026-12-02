@@ -7,11 +7,13 @@ import { createHouseCat } from './houseCat'
 import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
 import { Loop, SOUNDS, play, setMuted, suspendAudio, unlockAudio } from './sound'
-import { ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
+import { createButterflies } from './picnic'
+import { PICNIC, ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
 import {
   advance,
   bathing,
   call,
+  endPicnic,
   feed,
   giveTreat,
   giveWater,
@@ -22,6 +24,7 @@ import {
   rinseBath,
   scrubBath,
   startBath,
+  startPicnic,
   startZoom,
   startToy,
   stopBath,
@@ -85,7 +88,8 @@ function loadCat(): Cat {
   if (!debugRun) {
     try {
       const saved = reviveCat(JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'))
-      if (saved) return advance(saved, gameNow())
+      // 소풍 나갔다가 창을 닫았으면 집에서 시작한다
+      if (saved) return endPicnic(advance(saved, gameNow()), gameNow())
     } catch {
       // 저장한 것이 깨졌으면 새로 시작한다
     }
@@ -109,6 +113,10 @@ const stage = el('main', 'stage', app)
 
 // 방 화면
 const roomView = el('section', 'room-view', stage)
+// 소풍 풀밭: 방 칸 전체를 덮는 넓은 그림 (가운데 9:16이 방 그림 자리)
+const meadow = el('img', 'meadow', roomView)
+meadow.alt = ''
+meadow.draggable = false
 // 방 그림과 진주를 함께 움직이는 판 (세로 화면에서는 위아래로 밀어 진주 주변을 보여 준다)
 const roomBoard = el('div', 'room-board', roomView)
 // 방이 바뀔 때 앞 방 그림을 밑에 깔아 두고 새 그림을 그 위에 서서히 올린다
@@ -130,6 +138,9 @@ roomFront.hidden = true
 // 거품과 물줄기 (진주 위에 그린다)
 const fxCanvas = el('canvas', 'room-canvas', roomBoard)
 const fx = createFx(fxCanvas)
+// 나비와 반딧불
+const butterflyCanvas = el('canvas', 'butterflies', roomView)
+const butterflies = createButterflies(butterflyCanvas)
 const videoHolder = el('div', 'video-holder', app)
 videoHolder.setAttribute('aria-hidden', 'true')
 const roomCat = createRoomCat(roomCanvas, videoHolder)
@@ -198,8 +209,8 @@ const title = el('div', 'bar-title', bar)
 
 // 돌봄 버튼 (new_plan.md 5장)
 const careRow = el('div', 'care', bar)
-type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush' | 'bath'
-const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮', bath: '🛁' }
+type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush' | 'bath' | 'picnic'
+const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮', bath: '🛁', picnic: '🧺' }
 const careButtons = {} as Record<CareId, HTMLButtonElement>
 for (const id of Object.keys(CARE_ICON) as CareId[]) {
   const b = el('button', 'care-btn', careRow)
@@ -209,6 +220,12 @@ for (const id of Object.keys(CARE_ICON) as CareId[]) {
   el('span', 'care-label', b)
   careButtons[id] = b
 }
+// 소풍에서 돌아오기 (소풍 중에는 돌봄 버튼 대신 이것만 보인다)
+const homeBtn = el('button', 'home-btn', bar)
+homeBtn.type = 'button'
+careRow.after(homeBtn)
+// 소풍을 오갈 때 화면을 잠깐 덮는 막
+const curtain = el('div', 'curtain', app)
 // 장난감 고르기
 const toyMenu = el('div', 'toy-menu', app)
 toyMenu.hidden = true
@@ -412,6 +429,30 @@ careButtons.bath.addEventListener('click', () => {
   setMode('bath')
 })
 
+// 소풍 (new_plan.md 5.2)
+let travelling = false
+
+/** 막을 내리고, 그사이에 change를 하고, 풀밭 그림이 준비되면 막을 걷는다 */
+async function travel(change: () => void, toast: string) {
+  if (travelling) return
+  travelling = true
+  endMode()
+  toyMenu.hidden = true
+  curtain.classList.add('is-on')
+  await new Promise((r) => setTimeout(r, 450))
+  change()
+  follow = true
+  showRoom(whereNow(cat, gameNow()).room)
+  const ready = viewRoom === PICNIC ? meadow.decode().catch(() => {}) : Promise.resolve()
+  await Promise.race([ready, new Promise((r) => setTimeout(r, 5000))])
+  await new Promise((r) => setTimeout(r, 250))
+  curtain.classList.remove('is-on')
+  showToast(toast)
+  travelling = false
+}
+careButtons.picnic.addEventListener('click', () => void travel(() => (cat = startPicnic(cat, gameNow())), t('toast.picnic')))
+homeBtn.addEventListener('click', () => void travel(() => (cat = endPicnic(advance(cat, gameNow()), gameNow())), t('toast.home')))
+
 /** 목욕의 단계가 바뀌면 안내와 도구를 바꾼다. 목욕이 끝났으면 도구를 내려놓는다 */
 function drawBath() {
   if (mode !== 'bath') return
@@ -519,13 +560,19 @@ function drawShowerSound() {
 /** 진주가 아닌 곳을 누르고 있는 손가락: 떼면 부르기, 위아래로 밀면 방의 안 보이는 곳을 본다 (세로 화면) */
 let drag: { id: number; y: number; focus: number; panning: boolean } | null = null
 
-/** 세로 화면에서 방 그림이 칸보다 커서 잘리는가 */
+/** 방 그림(세로 9:16)의 높이 (CSS px). 소풍에서는 넓은 풀밭 그림이 화면을 다 덮는 크기에 맞춘다 */
+function boardHeight() {
+  if (viewRoom === PICNIC) return Math.max(roomView.clientHeight, (roomView.clientWidth * 9) / 16)
+  return (roomView.clientWidth * 16) / 9
+}
+
+/** 방 그림이 칸보다 커서 위아래가 잘리는가 */
 function canPan() {
-  return (roomView.clientWidth * 16) / 9 > roomView.clientHeight + 2
+  return boardHeight() > roomView.clientHeight + 2
 }
 
 function panTo(y: number) {
-  const imgH = (roomView.clientWidth * 16) / 9
+  const imgH = boardHeight()
   const half = roomView.clientHeight / 2 / imgH
   focusY = Math.min(1 - half, Math.max(half, y))
   placeRoom()
@@ -557,7 +604,7 @@ roomView.addEventListener('pointerdown', (e) => {
   if (roomCat.hit(p.x, p.y)) return stroke()
   if (mode === 'brush' || drag) return
   // 지금 보이는 자리에서 밀기 시작한다 (그림 끝에서는 focusY가 끝을 넘어 있을 수 있다)
-  const imgH = (roomView.clientWidth * 16) / 9
+  const imgH = boardHeight()
   const half = roomView.clientHeight / 2 / imgH
   drag = { id: e.pointerId, y: e.clientY, focus: Math.min(1 - half, Math.max(half, focusY)), panning: false }
 })
@@ -572,7 +619,7 @@ roomView.addEventListener('pointermove', (e) => {
     }
     if (drag.panning) {
       panUntil = Infinity
-      panTo(drag.focus - dy / ((roomView.clientWidth * 16) / 9))
+      panTo(drag.focus - dy / boardHeight())
       return
     }
   }
@@ -620,6 +667,7 @@ function drawCareLabels() {
     play: isToy(mode) ? t('care.done') : t('care.play'),
     brush: mode === 'brush' ? t('care.done') : t('care.brush'),
     bath: mode === 'bath' ? t('care.done') : t('care.bath'),
+    picnic: t('care.picnic'),
   }
   for (const id of Object.keys(careButtons) as CareId[]) {
     careButtons[id].querySelector('.care-label')!.textContent = label[id]
@@ -675,6 +723,12 @@ function tick(ts: number) {
   maybeMeow(ts, cat.act !== 'sleep', w.room === viewRoom)
   drawBath()
   fx.draw(roomCat.body(), ts)
+  if (viewRoom === PICNIC && slot) {
+    const b = roomCat.body()
+    const at = roomBoard.getBoundingClientRect()
+    const v = roomView.getBoundingClientRect()
+    butterflies.draw(ts, slot, b && { x: b.x + at.left - v.left, y: b.y + at.top - v.top, w: b.w, h: b.h }, cat.act === 'play')
+  }
   // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
   if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = {
     // 확인용: 진주를 그 방의 그 자리로 걸어가게 한다
@@ -713,7 +767,14 @@ function preloadRooms(row: number) {
 }
 
 function drawRoom() {
-  if (slot) {
+  const out = viewRoom === PICNIC
+  if (stage.classList.contains('is-picnic') !== out) {
+    stage.classList.toggle('is-picnic', out)
+    bar.classList.toggle('is-picnic', out)
+    placeRoom()
+  }
+  if (out && slot) setSrc(meadow, `/assets/bg/r11-${slot}.webp`)
+  if (slot && !out) {
     const src = `/assets/bg/${viewRoom}-${slot}.webp`
     if (roomImg.dataset.src && roomImg.dataset.src !== src) {
       setSrc(roomImgOld, roomImg.dataset.src)
@@ -779,6 +840,7 @@ function drawTexts() {
   document.documentElement.lang = lang
   document.documentElement.dir = dirOf(lang)
   title.textContent = t('cat.name')
+  homeBtn.textContent = `🏠 ${t('picnic.home')}`
   followBtn.textContent = `🐾 ${t('room.follow')}`
   clockLabel.textContent = t('clock.bahrain')
   gear.setAttribute('aria-label', t('settings.open'))
@@ -795,14 +857,31 @@ function drawTexts() {
   drawRoom()
 }
 
+let lastButterfly = ''
+
 /** 방 그림(세로 9:16)을 방 칸에 놓는다. 칸이 그림보다 낮으면(세로 화면) focusY 높이를 가운데에 둔다 */
 function placeRoom() {
   const viewH = roomView.clientHeight
-  const imgH = (roomView.clientWidth * 16) / 9
+  const viewW = roomView.clientWidth
+  const imgH = boardHeight()
+  const out = viewRoom === PICNIC
+  const boardW = out ? (imgH * 9) / 16 : viewW
+  roomBoard.style.width = out ? `${boardW}px` : ''
+  roomBoard.style.left = out ? `${(viewW - boardW) / 2}px` : ''
   const top = Math.min(0, Math.max(viewH - imgH, viewH / 2 - focusY * imgH))
   roomBoard.style.transform = `translateY(${top}px)`
-  roomCat.resize(roomView.clientWidth, imgH)
-  fx.resize(roomView.clientWidth, imgH)
+  if (out) {
+    meadow.style.width = `${(imgH * 16) / 9}px`
+    meadow.style.height = `${imgH}px`
+    meadow.style.left = `${(viewW - (imgH * 16) / 9) / 2}px`
+    meadow.style.transform = `translateY(${top}px)`
+    if (lastButterfly !== `${viewW}x${viewH}`) {
+      lastButterfly = `${viewW}x${viewH}`
+      butterflies.resize(viewW, viewH)
+    }
+  }
+  roomCat.resize(boardW, imgH)
+  fx.resize(boardW, imgH)
 }
 
 new ResizeObserver(placeRoom).observe(roomView)

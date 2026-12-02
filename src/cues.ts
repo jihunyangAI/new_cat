@@ -55,11 +55,12 @@ export const CLIP_CUES: Record<string, Cue[]> = {
   'a060-head-bump': [{ at: 0.6, id: 'trill', vol: 0.5 }],
   'a063-purr-pet': [{ at: 0.2, id: 'purr', vol: 0.6 }],
   'a062-knead': [{ at: 0.4, id: 'purr', vol: 0.45 }],
+  'a101-sniff-grass': [{ at: 1.4, id: 'sniff', vol: 0.5 }],
   'a032-churu': [{ at: 0.6, id: 'eat', vol: 0.5 }],
 }
 
 /** 바닥 재질별 발소리: 2층 방은 원목, 나머지는 대리석 */
-const FLOOR_STEP: Record<RoomId, string> = {
+const FLOOR_STEP: Partial<Record<RoomId, string>> = {
   r1: 'step-wood',
   r2: 'step-marble',
   r3: 'step-wood',
@@ -81,7 +82,10 @@ export class ClipSounds {
   onClip(clip: string, kind: 'still' | 'walk' | 'run', room: RoomId, pan: number) {
     this.clear()
     if (kind !== 'still') {
-      this.steps = new Loop(FLOOR_STEP[room])
+      // 풀밭에서는 발소리가 나지 않는다
+      const step = FLOOR_STEP[room]
+      if (!step) return
+      this.steps = new Loop(step)
       void this.steps.setVolume(kind === 'run' ? 0.4 : 0.3)
       return
     }
@@ -125,7 +129,7 @@ export class Ambience {
     this.slot = slot
     const a = AMBIENCE[slot]
     // 옥상은 바깥: 에어컨 소리 없이 새소리와 밤 소리가 더 크다
-    const out = room === 'r9'
+    const out = room === 'r9' || room === 'r11'
     void this.ac.setVolume(out ? 0 : a.ac)
     void this.birds.setVolume(out && a.birds ? Math.min(0.6, a.birds * 2 + 0.05) : a.birds)
     void this.night.setVolume(out ? a.night * 1.6 : a.night)

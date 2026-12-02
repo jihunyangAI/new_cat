@@ -3,7 +3,7 @@
 
 import type { Lang } from './i18n'
 
-export type RoomId = 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'r6' | 'r7' | 'r8' | 'r9' | 'r10'
+export type RoomId = 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'r6' | 'r7' | 'r8' | 'r9' | 'r10' | 'r11'
 
 export interface Room {
   id: RoomId
@@ -122,8 +122,18 @@ export const ROOMS: Record<RoomId, Room> = {
     floor: [852 / 1024, 880 / 1024],
     spots: [{ id: 'fridge', x: 0.72, y: 0.585, size: 0.115, surface: 'floor' }, { id: 'island', x: 0.36, y: 0.72, size: 0.17, surface: 'floor' }, { id: 'floor', x: 0.52, y: 0.85, size: 0.225, surface: 'floor' }],
   },
+  // 소풍 풀밭 (new_plan.md 5.2): 넓은 그림의 가운데 9:16을 방 그림처럼 쓴다. rect와 floor는 방 안 좌표를 그대로 옮기는 값이다
+  r11: {
+    id: 'r11', name: { ko: '소풍', en: 'Picnic', ar: 'كشتة' }, row: 2, rect: rect(0, 1024, 0, 1024),
+    floor: [0.55, 0.9],
+    spots: [{ id: 'mat', x: 0.46, y: 0.635, size: 0.15, surface: 'soft' }, { id: 'mat-l', x: 0.26, y: 0.64, size: 0.15, surface: 'soft' }, { id: 'grass-l', x: 0.3, y: 0.76, size: 0.185, surface: 'floor' }, { id: 'grass-r', x: 0.7, y: 0.79, size: 0.2, surface: 'floor' }, { id: 'grass-f', x: 0.5, y: 0.87, size: 0.23, surface: 'floor' }],
+  },
 }
 
-export const ROOM_IDS = Object.keys(ROOMS) as RoomId[]
+/** 소풍 풀밭. 집 안의 방이 아니라서 집 화면과 혼자 돌아다니는 길에는 없다 */
+export const PICNIC: RoomId = 'r11'
+
+/** 집 안의 방들 */
+export const ROOM_IDS = (Object.keys(ROOMS) as RoomId[]).filter((id) => id !== PICNIC)
 
 export const START_ROOM: RoomId = 'r1'

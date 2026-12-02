@@ -4,7 +4,7 @@
 // 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
 import { WALK_Y, along, legsLength, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, walkLegs, type HousePt, type Place, type StairKey } from './house'
-import { ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
+import { PICNIC, ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
@@ -62,6 +62,8 @@ export interface Cat {
   bath?: { soap: number; rinse: number }
   /** 자는 동안 쓰다듬은 횟수와 마지막으로 쓰다듬은 시각 (몇 번 이어서 쓰다듬으면 깬다) */
   nudge?: { n: number; at: number }
+  /** 소풍 중: 나온 시각 */
+  picnic?: { since: number }
   /** 우다다 중: 지금 달리는 것까지 쳐서 남은 구간 수와, 바로 앞에 떠난 방 */
   zoom?: { left: number; from: RoomId }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
@@ -305,7 +307,7 @@ function herePlace(cat: Cat, now: number): Place {
 
 /** t 시각에 지금 하던 일을 그만두고 새로 시작하는 바탕 */
 function fresh(cat: Cat, t: number, seed = cat.seed): Cat {
-  return { v: 1, place: herePlace(cat, t), act: 'sit', since: t, until: t, needs: needsAt(cat, t), bowl: cat.bowl, begAt: cat.begAt, seed }
+  return { v: 1, place: herePlace(cat, t), act: 'sit', since: t, until: t, needs: needsAt(cat, t), bowl: cat.bowl, begAt: cat.begAt, seed, picnic: cat.picnic }
 }
 
 /** base의 자리에서 한 가지 일을 한다 */
@@ -411,7 +413,7 @@ function next(cat: Cat, t: number): Cat {
 
   // 도착: 도착한 자리에서 정해 둔 일을 한다
   if (cat.walk) {
-    const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed }
+    const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed, picnic: cat.picnic }
     // 우다다: 쉬지 않고 다음 방으로 (지치면 그만둔다)
     if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng)
     let then = cat.walk.then
@@ -436,6 +438,7 @@ function next(cat: Cat, t: number): Cat {
 
   const base = fresh(cat, t, seed)
   const e = liveliness(slot, needs)
+  if (cat.picnic) return picnicNext(base, cat, t, rng)
   const hungry = needs.food < 0.3
 
   if (cat.act === 'sleep') {
@@ -486,6 +489,49 @@ function next(cat: Cat, t: number): Cat {
   return going(base, dest, run, then, duration(then, slot, rng))
 }
 
+// ---- 소풍 (new_plan.md 5.2): 풀밭에서 풀 냄새를 맡고, 나비를 쫓고, 돗자리에서 존다. 돌아오면 즐거움이 가득 찬다 ----
+
+/** 풀밭에서 혼자 오래 있으면 집으로 돌아온다 */
+const PICNIC_MAX = 2 * HOUR
+const PICNIC_SPEED_RUN = 0.35
+
+/** 소풍 가기 */
+export function startPicnic(cat: Cat, now: number): Cat {
+  cat = advance(cat, now)
+  if (cat.picnic) return cat
+  const base = fresh(cat, now)
+  return doing({ ...base, place: { room: PICNIC, x: 0.5, y: 0.8 }, picnic: { since: now } }, 'sit', 7 * SEC)
+}
+
+/** 집으로 돌아오기: 진주 방 바닥으로 */
+export function endPicnic(cat: Cat, now: number): Cat {
+  if (!cat.picnic) return cat
+  const base = fresh(cat, now)
+  return doing({ ...base, place: { room: 'r1', x: 0.5, y: 0.8 }, picnic: undefined, needs: { ...base.needs, fun: 1 } }, 'sit', 15 * SEC)
+}
+
+/** 풀밭에서 다음에 할 일 */
+function picnicNext(base: Cat, cat: Cat, t: number, rng: Rng): Cat {
+  if (t - cat.picnic!.since > PICNIC_MAX) return endPicnic(cat, t)
+  const soft = (p: Place) => surfaceOf(p) === 'soft'
+  const act = (p: Place): StillAct =>
+    soft(p)
+      ? pickWeighted(rng, [['loaf', 2], ['sleep', 1.6], ['sit', 1.2], ['groom', 1.4]] as [StillAct, number][], (o) => o[1])[0]
+      : pickWeighted(rng, [['sit', 3.6], ['play', 4], ['groom', 0.6], ['loaf', 0.5]] as [StillAct, number][], (o) => o[1])[0]
+  const ms = (a: StillAct) => (a === 'sleep' ? between(rng, 40, 90) : a === 'loaf' ? between(rng, 20, 45) : between(rng, 10, 22)) * SEC
+  // 도착해서 둘러본 뒤에는 먼저 나비를 쫓는다
+  if (t - cat.picnic!.since < 12 * SEC) return doing(base, 'play', ms('play'))
+  if (cat.act !== 'sleep' && rng() < 0.35) {
+    let a = act(base.place)
+    if (a === cat.act) a = a === 'sit' ? (soft(base.place) ? 'groom' : 'play') : 'sit'
+    return doing(base, a, ms(a))
+  }
+  const spots = ROOMS[PICNIC].spots.filter((s) => s.id !== base.place.spot && roomDistance(base.place, s) > 0.15)
+  const dest = spotPlace(PICNIC, pickWeighted(rng, spots, (s) => (s.surface === 'soft' ? 0.8 : 1.2)))
+  const then = act(dest)
+  return going(base, dest, rng() < PICNIC_SPEED_RUN, then, ms(then))
+}
+
 /** 확인용: 지금 바로 우다다를 시작한다 */
 export function startZoom(cat: Cat, now: number): Cat {
   const rng = rngFrom(cat.seed)
@@ -529,7 +575,7 @@ export function advance(cat: Cat, now: number): Cat {
     const from = now - DAY
     cat = {
       v: 1,
-      place: cat.walk?.dest ?? cat.place,
+      place: cat.picnic ? { room: 'r1', x: 0.5, y: 0.8 } : (cat.walk?.dest ?? cat.place),
       act: 'sit',
       since: from,
       until: from,
@@ -583,7 +629,7 @@ export function whereNow(cat: Cat, now: number): Where {
     else if (ph.phase === 'tail' && ends) p = along(pts.slice(-2), pathLength(pts.slice(-2)) * ph.f)
     else p = along(mid, pathLength(mid) * (ph.phase === 'walk' ? ph.f : ph.phase === 'lead' ? 0 : 1))
     const hop = ph.phase === 'off' || ph.phase === 'on'
-    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, slope: p.slope, hop }
+    return { u: p.u, v: p.v, room: cat.picnic ? PICNIC : p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, slope: p.slope, hop }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
   return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, stairF: 0, slope: 0, hop: false }

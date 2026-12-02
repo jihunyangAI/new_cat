@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
 import { sceneFor } from './roomCat'
 import { route } from './house'
-import { ROOMS, ROOM_IDS } from './rooms'
-import { startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
+import { PICNIC, ROOMS, ROOM_IDS } from './rooms'
+import { endPicnic, startPicnic, startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
 
 const HOUR = 3600_000
 
@@ -357,6 +357,45 @@ describe('우다다', () => {
     cat = advance(cat, cat.until)
     expect(cat.zoom).toBeUndefined()
     for (let seed = 1; seed <= 10; seed++) watch(advance(initCat(bahrain(0), seed), bahrain(0) + 60_000), bahrain(0) + 60_000, 4, 5, (c) => expect(c.zoom).toBeUndefined())
+  })
+})
+
+describe('소풍', () => {
+  const noon = bahrain(12)
+
+  it('풀밭에만 있으면서 냄새 맡고, 나비를 쫓고, 돗자리에서 쉰다', () => {
+    const acts = new Set<string>()
+    const spots = new Set<string | undefined>()
+    for (let seed = 1; seed <= 6; seed++) {
+      let cat = startPicnic(initCat(noon, seed), noon)
+      for (let t = noon; t < noon + 30 * 60_000; t += 500) {
+        cat = advance(cat, t)
+        expect(whereNow(cat, t).room).toBe(PICNIC)
+        const pos = sceneFor(cat, t, PICNIC)!.pos
+        expect(pos.x).toBeGreaterThan(0.15)
+        expect(pos.x).toBeLessThan(0.85)
+        expect(pos.y).toBeGreaterThan(0.6)
+        expect(pos.y).toBeLessThan(0.9)
+        acts.add(cat.act)
+        if (!cat.walk) spots.add(cat.place.spot)
+      }
+    }
+    for (const a of ['sit', 'play', 'loaf', 'sleep', 'groom', 'walk']) expect(acts, a).toContain(a)
+    expect(spots).toContain('mat')
+    expect(clipsFor('sit', PICNIC, 'floor').map((c) => c.id)).toContain('a101-sniff-grass')
+    expect(clipsFor('play', PICNIC, 'floor').map((c) => c.id)).toContain('a102-butterfly')
+    expect(clipsFor('play', 'r2', 'floor').map((c) => c.id)).not.toContain('a102-butterfly')
+  })
+
+  it('돌아오면 집에 있고 즐거움이 가득 찬다. 오래 두면 스스로 돌아온다', () => {
+    const t = noon + 10 * 60_000
+    const back = endPicnic(advance(startPicnic(initCat(noon, 2), noon), t), t)
+    expect(back.picnic).toBeUndefined()
+    expect(ROOM_IDS).toContain(whereNow(back, t).room)
+    expect(back.needs.fun).toBe(1)
+    const alone = advance(startPicnic(initCat(noon, 2), noon), noon + 3 * HOUR)
+    expect(alone.picnic).toBeUndefined()
+    expect(ROOM_IDS).toContain(whereNow(alone, noon + 3 * HOUR).room)
   })
 })
 
