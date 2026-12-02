@@ -4,7 +4,7 @@
 // - 걷는 동안에는 걷기 클립을 틀어 놓고 화면 위에서 실제로 옮긴다.
 
 import { CLIP_META, GAIT, clipUrl, pickClip, type Gait } from './clips'
-import { sizeAtY, toRoomX, toRoomY, walkDistance } from './house'
+import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkLegs, type Heading } from './house'
 import { AlphaRenderer, type Layer, type Rect } from './renderer'
 import { ROOMS, type RoomId, type Surface } from './rooms'
 import type { Cat, StillAct, Toy } from './sim'
@@ -21,8 +21,6 @@ const TINT: Record<LightSlot, [number, number, number]> = {
 }
 
 const FADE_MS = 300
-/** 다른 방으로 떠날 때와 도착할 때, 자리와 걷는 길 사이를 잇는 시간 */
-const BLEND_MS = 900
 
 /** 방 배경 그림 안의 위치와 크기 (비율) */
 export interface Pos {
@@ -78,8 +76,9 @@ function lerp(a: number, b: number, f: number) {
   return a + (b - a) * f
 }
 
-/** 걷는 중: t 시각에 이 방 화면의 어디에 있는지. 이 방에 없으면 null */
-function walkPos(cat: Cat, t: number, viewRoom: RoomId): Pos | null {
+/** 걷는 중: t 시각에 이 방 화면의 어디에 있고 어느 쪽을 보는지. 이 방에 없으면 null.
+ *  dir가 없으면 (계단 위) 움직이는 쪽을 보고 정한다 */
+function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading; left?: boolean }) | null {
   const walk = cat.walk
   if (!walk) return null
   const w = whereNow(cat, t)
@@ -95,33 +94,29 @@ function walkPos(cat: Cat, t: number, viewRoom: RoomId): Pos | null {
   if (ph.phase === 'off') return mix(fromSpot, from, airborne(ph.f, GAIT.down.move))
   if (ph.phase === 'on') return mix(to, toSpot, airborne(ph.f, GAIT.up.move))
 
-  if (cat.place.room === dest.room) {
-    // 같은 방 안에서 자리 옮기기: 곧게 걷는다.
-    // 거의 일정한 속도로 걷는다. 출발과 도착만 살짝 느리다 (속도가 크게 변하면 걸음과 어긋난다)
-    return mix(from, to, pace(ph.f))
+  /** a에서 b로 가는 길 위의 한 점. 옆으로 걷는 구간과 앞뒤로 걷는 구간으로 나뉘어 있어서
+   *  늘 보는 쪽으로만 간다. 몸 크기는 깊이(y)를 따라 바뀐다 */
+  const onLegs = (a: Pos, b: Pos, f: number) => {
+    const p = alongLegs(walkLegs(a, b), pace(f))
+    const k = Math.abs(b.y - a.y) > 0.001 ? (p.y - a.y) / (b.y - a.y) : f
+    return { x: p.x, y: p.y, size: lerp(a.size, b.size, Math.min(1, Math.max(0, k))), dir: p.dir, left: p.left }
   }
+  const lane = (x: number): Pos => ({ x, y: WALK_Y, size: sizeAtY(WALK_Y) })
+
+  // 같은 방 안에서 자리 옮기기
+  if (cat.place.room === dest.room) return onLegs(from, to, ph.f)
+  // 다른 방으로: 방을 가로지르는 길까지 똑바로 걸어 나오고, 도착해서는 갈 자리로 똑바로 걸어 들어간다
+  // (방을 가로지르는 길은 자리의 가로 위치에서 시작하고 끝난다. 집 화면의 길이 그렇게 나 있다)
+  if (ph.phase === 'lead') return onLegs(from, lane(cat.place.x), ph.f)
+  if (ph.phase === 'tail') return onLegs(lane(dest.x), to, ph.f)
 
   const R = ROOMS[viewRoom]
-  let pos: Pos
   if (R.stairs && w.stair === R.stairs.key) {
     // 계단 위: 방 그림에 그려진 계단을 따라 오르내린다
-    pos = alongStairs(R.stairs.pts, (R.stairs.v0 - w.v) / (R.stairs.v0 - R.stairs.v1))
-  } else {
-    // 방을 지나가는 중: 집 화면의 위치를 이 방의 바닥으로 옮긴다
-    const y = toRoomY(viewRoom, w.v)
-    pos = { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y, size: sizeAtY(y) }
+    return alongStairs(R.stairs.pts, (R.stairs.v0 - w.v) / (R.stairs.v0 - R.stairs.v1))
   }
-  // 떠나는 방에서는 있던 자리에서, 도착한 방에서는 갈 자리로 걸어서 잇는다.
-  // (집 그림에서는 방 안의 깊이가 바닥 띠 하나로 눌려 있어서, 그대로 쓰면 자리와 걷는 길 사이를 순간이동한다)
-  const toEnd = ph.total - ph.ms
-  if (viewRoom === cat.place.room) {
-    const ms = blendMs(from, toFloor(viewRoom, cat.place.x), ph.total)
-    if (ph.ms < ms) pos = mix(from, pos, pace(ph.ms / ms))
-  } else if (viewRoom === dest.room) {
-    const ms = blendMs(toFloor(viewRoom, dest.x), to, ph.total)
-    if (toEnd < ms) pos = mix(pos, to, pace(1 - toEnd / ms))
-  }
-  return pos
+  // 방을 가로지르는 중: 집 화면의 가로 위치를 이 방의 바닥 앞쪽 길로 옮긴다
+  return { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y: WALK_Y, size: sizeAtY(WALK_Y), dir: 'side', left: w.left }
 }
 
 /** 뛰는 동안의 자리 옮김: 클립의 move 구간에서만 0 → 1 */
@@ -129,17 +124,6 @@ function airborne(f: number, move: [number, number] | undefined): number {
   const [a, b] = move ?? [0.3, 0.7]
   const t = Math.min(1, Math.max(0, (f - a) / (b - a)))
   return t * t * (3 - 2 * t)
-}
-
-/** 방을 가로질러 걷는 높이의 바닥 점 */
-function toFloor(room: RoomId, x: number): Pos {
-  const y = toRoomY(room, ROOMS[room].floor[1])
-  return { x, y, size: sizeAtY(y) }
-}
-
-/** 자리와 걷는 길 사이를 걸어서 잇는 데 쓰는 시간: 멀수록 길게, 그러나 전체 걷는 시간의 절반은 넘지 않게 */
-function blendMs(a: Pos, b: Pos, total: number): number {
-  return Math.min(total * 0.45, Math.max(BLEND_MS, (walkDistance(a, b) / 0.1) * 1000))
 }
 
 /** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳 */
@@ -163,28 +147,29 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
     const kind = cat.act === 'run' ? 'run' : 'walk'
     // 높은 자리를 오르내리는 중: 뛰어내릴 때는 앞모습, 뛰어오를 때는 뒷모습
     const ph = walkPhase(cat, now)
-    if (ph.phase !== 'walk') {
+    if (ph.phase === 'off' || ph.phase === 'on') {
       const hop: Gait = ph.phase === 'off' ? 'down' : 'up'
       return { key: `${hop}:${cat.since}`, kind, gait: hop, act: null, surface: 'floor', pos, flip: false }
     }
     // 조금 뒤의 위치와 견주어 화면에서 어느 쪽으로 가는지 본다: 옆, 앞쪽(화면 아래), 안쪽(화면 위)
-    // 도착 직전의 짧은 자리 맞춤 때문에 몸을 돌리지는 않는다 (끝나기 1.2초 전의 방향을 그대로 본다)
-    // (뛰어내린 뒤부터 뛰어오르기 전까지가 걷는 구간이다)
-    const start = cat.since + (cat.walk.off ? HOP_MS : 0)
-    const end = cat.until - (cat.walk.on ? HOP_MS : 0)
-    const at = Math.max(start, Math.min(now, end - 1200))
-    const soon = walkPos(cat, Math.min(end, at + 400), viewRoom) ?? pos
-    const back = walkPos(cat, Math.max(start, at - 400), viewRoom) ?? pos
-    const dx = soon.x - back.x
-    const dy = ((soon.y - back.y) * 16) / 9
-    let gait: Gait = kind
-    let left = Math.abs(dx) > 0.004 ? dx < 0 : w.left
-    // 걸을 때만 앞모습과 뒷모습이 있다 (달리기는 옆모습뿐). 앞뒤로 뚜렷하게 갈 때만 몸을 돌린다
-    if (kind === 'walk' && Math.abs(dy) > Math.abs(dx) * 1.25 && Math.abs(dy) > 0.03) {
-      gait = dy > 0 ? 'front' : 'back'
-      left = false
+    let dir = pos.dir
+    let left = pos.left ?? w.left
+    if (!dir) {
+      // 계단 위: 조금 앞뒤의 위치를 견주어 화면에서 어느 쪽으로 가는지 본다
+      // (뛰어내린 뒤부터 뛰어오르기 전까지가 걷는 구간이다)
+      const start = cat.since + (cat.walk.off ? HOP_MS : 0)
+      const end = cat.until - (cat.walk.on ? HOP_MS : 0)
+      const soon = walkPos(cat, Math.min(end, now + 400), viewRoom) ?? pos
+      const back = walkPos(cat, Math.max(start, now - 400), viewRoom) ?? pos
+      const dx = soon.x - back.x
+      const dy = ((soon.y - back.y) * 16) / 9
+      dir = Math.abs(dy) > Math.abs(dx) * 1.25 && Math.abs(dy) > 0.03 ? (dy > 0 ? 'front' : 'back') : 'side'
+      if (Math.abs(dx) > 0.004) left = dx < 0
     }
-    return { key: `${gait}:${cat.since}`, kind, gait, act: null, surface: 'floor', pos, flip: left }
+    // 앞뒤로 갈 때는 앞모습과 뒷모습으로 간다. 달리는 중이어도 그렇다:
+    // 앞뒤로 달리는 모습은 없어서 걷는 모습을 빠르게 튼다 (옆으로 달리는 모습으로 앞뒤로 가면 몸이 옆을 본 채 밀린다)
+    const gait: Gait = dir === 'side' ? kind : dir
+    return { key: `${gait}:${cat.since}`, kind, gait, act: null, surface: 'floor', pos, flip: gait === 'walk' || gait === 'run' ? left : false }
   }
 
   const p = cat.place
@@ -438,7 +423,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         gaitWant = scene.gait
         gaitWantAt = ts
       }
-      if (ts - gaitWantAt < 350) scene = { ...scene, gait: cur.gait, key: `${cur.gait}:${cat.since}`, flip: cur.flip }
+      if (ts - gaitWantAt < 120) scene = { ...scene, gait: cur.gait, key: `${cur.gait}:${cat.since}`, flip: cur.flip }
     } else {
       gaitWant = null
     }

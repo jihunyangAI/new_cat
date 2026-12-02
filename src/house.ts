@@ -169,6 +169,59 @@ export function walkDistance(a: { x: number; y: number }, b: { x: number; y: num
   return Math.hypot(b.x - a.x, ((b.y - a.y) * 16) / 9 / DEPTH)
 }
 
+/** 걷는 방향: side 옆으로, front 화면 앞쪽으로 (걸어온다), back 화면 안쪽으로 (걸어간다) */
+export type Heading = 'side' | 'front' | 'back'
+
+interface XY {
+  x: number
+  y: number
+}
+
+/** 이보다 짧은 옆걸음이나 앞뒤 걸음은 따로 떼지 않는다 (방 그림 폭 대비) */
+const SMALL_LEG = 0.04
+
+/** 방 안에서 a에서 b로 걸어가는 길. 진주는 옆모습, 앞모습, 뒷모습만 있어서 대각선으로 가면
+ *  몸이 보는 쪽과 가는 쪽이 어긋난다 (앞을 보고 걸어오면서 옆으로 밀린다).
+ *  그래서 옆으로 걷는 구간과 앞뒤로 걷는 구간으로 나눈다:
+ *  안쪽으로 갈 때는 먼저 옆으로 간 뒤 안쪽으로, 앞쪽으로 올 때는 먼저 앞으로 나온 뒤 옆으로. */
+export function walkLegs(a: XY, b: XY): XY[] {
+  const dx = Math.abs(b.x - a.x)
+  const dy = (Math.abs(b.y - a.y) * 16) / 9
+  if (dx < SMALL_LEG || dy < SMALL_LEG) return [a, b]
+  const corner = b.y < a.y ? { x: b.x, y: a.y } : { x: a.x, y: b.y }
+  return [a, corner, b]
+}
+
+/** 한 구간의 방향과 걷는 거리 (앞뒤로 가는 구간은 원근만큼 더 멀다) */
+function leg(p: XY, q: XY): { len: number; dir: Heading; left: boolean } {
+  const dx = q.x - p.x
+  const dy = ((q.y - p.y) * 16) / 9
+  if (Math.abs(dy) > Math.abs(dx)) return { len: Math.hypot(dx, dy / DEPTH), dir: dy > 0 ? 'front' : 'back', left: false }
+  return { len: Math.hypot(dx, dy), dir: 'side', left: dx < 0 }
+}
+
+/** 길 전체의 걷는 거리 */
+export function legsLength(pts: XY[]): number {
+  let len = 0
+  for (let i = 1; i < pts.length; i++) len += leg(pts[i - 1], pts[i]).len
+  return len
+}
+
+/** 길을 f(0 ~ 1)만큼 간 곳과 그때 보는 방향 */
+export function alongLegs(pts: XY[], f: number): { x: number; y: number; dir: Heading; left: boolean } {
+  let d = Math.min(1, Math.max(0, f)) * legsLength(pts)
+  for (let i = 1; i < pts.length; i++) {
+    const g = leg(pts[i - 1], pts[i])
+    if (d <= g.len || i === pts.length - 1) {
+      const k = g.len ? Math.min(1, d / g.len) : 1
+      return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k, dir: g.dir, left: g.left }
+    }
+    d -= g.len
+  }
+  const last = pts[pts.length - 1]
+  return { x: last.x, y: last.y, dir: 'side', left: false }
+}
+
 /** 방 화면에서 두 점 사이의 거리 (방 그림 폭을 1로 본 길이). 그림은 세로 9:16 */
 export function roomDistance(a: { x: number; y: number }, b: { x: number; y: number }): number {
   return Math.hypot(b.x - a.x, ((b.y - a.y) * 16) / 9)

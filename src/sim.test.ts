@@ -154,8 +154,6 @@ describe('방 화면의 장면', () => {
         expect(scene.pos.size).toBeGreaterThan(0.02)
         if (scene.kind === 'still') expect(scene.gait).toBeNull()
         else expect(['walk', 'run', 'front', 'back', 'up', 'down']).toContain(scene.gait)
-        // 달릴 때는 옆모습뿐이다 (높은 자리를 뛰어 오르내릴 때는 빼고)
-        if (scene.kind === 'run' && scene.gait !== 'up' && scene.gait !== 'down') expect(scene.gait).toBe('run')
         expect(scene.kind === 'still').toBe(!cat.walk)
       }
     })
@@ -225,6 +223,47 @@ describe('높은 자리 오르내리기', () => {
     }
   })
 
+  it('다른 방으로 떠날 때는 앞모습으로 똑바로 걸어 나오고, 도착해서는 뒷모습으로 똑바로 걸어 들어간다', () => {
+    // 거실 러그(방 안쪽)에서 진주 방의 왼쪽 바닥(방 안쪽)으로
+    const onRug: Cat = { ...onFloor(), place: { room: 'r2', x: 0.5, y: 0.7, spot: 'rug' } }
+    const cat = walkTo(onRug, t, { room: 'r1', x: 0.3, y: 0.72, spot: 'floor-l' })
+    expect(cat.walk!.lead).toBeGreaterThan(500)
+    expect(cat.walk!.tail).toBeGreaterThan(500)
+    // 걸어 나오는 동안: 앞모습, 가로 위치는 그대로
+    const out = sceneFor(cat, t + cat.walk!.lead! / 2, 'r2')!
+    expect(out.gait).toBe('front')
+    expect(out.pos.x).toBeCloseTo(0.5)
+    expect(out.pos.y).toBeGreaterThan(0.7)
+    // 방을 가로지르는 동안: 옆모습, 깊이는 그대로
+    const across = sceneFor(cat, t + cat.walk!.lead! + 500, 'r2')!
+    expect(across.gait).toBe('walk')
+    expect(across.pos.y).toBeCloseTo(0.86)
+    // 걸어 들어가는 동안: 뒷모습, 가로 위치는 그대로
+    const into = sceneFor(cat, cat.until - cat.walk!.tail! / 2, 'r1')!
+    expect(into.gait).toBe('back')
+    expect(into.pos.x).toBeCloseTo(0.3)
+  })
+
+  it('같은 방 안에서 비스듬한 곳으로 갈 때는 옆으로 걷는 구간과 앞뒤로 걷는 구간으로 나눠 간다', () => {
+    // 거실 앞쪽 바닥에서 왼쪽 안쪽으로: 먼저 옆으로, 그다음 안쪽으로
+    const cat = walkTo(onFloor(), t, { room: 'r2', x: 0.25, y: 0.66 })
+    const gaits: string[] = []
+    for (let at = t; at < cat.until; at += 100) {
+      const g = sceneFor(cat, at, 'r2')!.gait!
+      if (gaits[gaits.length - 1] !== g) gaits.push(g)
+    }
+    expect(gaits).toEqual(['walk', 'back'])
+    // 돌아올 때는 먼저 앞으로 나온 뒤 옆으로
+    const there: Cat = { ...onFloor(), place: { room: 'r2', x: 0.25, y: 0.66 } }
+    const backCat = walkTo(there, t, { room: 'r2', x: 0.5, y: 0.86, spot: 'floor' })
+    const gaits2: string[] = []
+    for (let at = t; at < backCat.until; at += 100) {
+      const g = sceneFor(backCat, at, 'r2')!.gait!
+      if (gaits2[gaits2.length - 1] !== g) gaits2.push(g)
+    }
+    expect(gaits2).toEqual(['front', 'walk'])
+  })
+
   it('바닥에서 바닥으로 갈 때는 뛰지 않는다', () => {
     const cat = walkTo(onFloor(), t, { room: 'r2', x: 0.5, y: 0.7, spot: 'rug' })
     expect(cat.walk?.off).toBeUndefined()
@@ -253,5 +292,41 @@ describe('움직임이 이어진다', () => {
       }
     }
     expect(worst.slice(0, 8)).toEqual([])
+  })
+})
+
+describe('보는 쪽으로만 간다', () => {
+  it('앞모습과 뒷모습으로 걸을 때는 옆으로 밀리지 않고, 옆모습으로 걸을 때는 앞뒤로 밀리지 않는다', () => {
+    const bad: string[] = []
+    let front = 0
+    let side = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      let cat = initCat(bahrain(18), seed)
+      let prev: { room: string; since: number; gait: string | null; x: number; y: number } | null = null
+      for (let at = bahrain(18); at < bahrain(18) + 40 * 60_000; at += 50) {
+        cat = advance(cat, at)
+        const w = whereNow(cat, at)
+        const scene = sceneFor(cat, at, w.room)!
+        // 계단 위는 그려진 계단을 따라가므로 뺀다 (계단은 조금 비스듬하다)
+        const cur = w.stair ? null : { room: w.room, since: cat.since, gait: scene.gait, x: scene.pos.x, y: scene.pos.y }
+        if (cur && prev && prev.room === cur.room && prev.since === cur.since && prev.gait === cur.gait) {
+          const dx = Math.abs(cur.x - prev.x)
+          const dy = (Math.abs(cur.y - prev.y) * 16) / 9
+          if (cur.gait === 'front' || cur.gait === 'back') {
+            front++
+            if (dx > 0.002) bad.push(`seed ${seed} ${cur.room} ${cur.gait} shifts sideways ${dx.toFixed(3)}`)
+          }
+          if (cur.gait === 'walk' || cur.gait === 'run') {
+            side++
+            if (dy > 0.002) bad.push(`seed ${seed} ${cur.room} side walk shifts in depth ${dy.toFixed(3)}`)
+          }
+        }
+        prev = cur
+      }
+    }
+    expect(bad.slice(0, 8)).toEqual([])
+    // 두 가지 걸음이 모두 충분히 나왔는지
+    expect(front).toBeGreaterThan(500)
+    expect(side).toBeGreaterThan(500)
   })
 })

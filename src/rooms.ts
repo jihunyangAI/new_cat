@@ -73,7 +73,7 @@ export const ROOMS: Record<RoomId, Room> = {
     id: 'r6', name: { ko: '2층 복도', en: 'Upstairs hallway', ar: 'ممر الطابق الثاني' }, row: 1, rect: rect(622, 780, 345, 592),
     floor: [558 / 1024, 588 / 1024],
     // 복도 앞 → 복도 끝 → 끝에 있는 계단 아래 → 계단 위 (안쪽으로 올라가 사라짐)
-    stairs: { key: '1-0', v0: 586 / 1024, v1: 345 / 1024, pts: [{ x: 0.76, y: 0.88, size: 0.24 }, { x: 0.62, y: 0.62, size: 0.115 }, { x: 0.655, y: 0.46, size: 0.055 }, { x: 0.65, y: 0.3, size: 0.04 }, { x: 0.64, y: 0.2, size: 0.03 }] },
+    stairs: { key: '1-0', v0: 586 / 1024, v1: 345 / 1024, pts: [{ x: 0.76, y: 0.86, size: 0.232 }, { x: 0.62, y: 0.62, size: 0.115 }, { x: 0.655, y: 0.46, size: 0.055 }, { x: 0.65, y: 0.3, size: 0.04 }, { x: 0.64, y: 0.2, size: 0.03 }] },
     spots: [{ id: 'runner', x: 0.5, y: 0.6, size: 0.115, surface: 'floor' }, { id: 'door-l', x: 0.22, y: 0.72, size: 0.17, surface: 'window' }, { id: 'door-r', x: 0.8, y: 0.71, size: 0.16, surface: 'window' }, { id: 'floor', x: 0.5, y: 0.85, size: 0.225, surface: 'floor' }],
   },
   r10: {
@@ -102,7 +102,7 @@ export const ROOMS: Record<RoomId, Room> = {
     id: 'r7', name: { ko: '계단', en: 'Stairs', ar: 'الدرج' }, row: 2, rect: rect(622, 775, 625, 882),
     floor: [858 / 1024, 880 / 1024],
     // 바닥 → 첫 계단 앞 → 층계참 (안쪽으로 올라감) → 왼쪽 위 계단 (옆으로 올라가 그림 밖으로)
-    stairs: { key: '2-1', v0: 872 / 1024, v1: 625 / 1024, pts: [{ x: 0.59, y: 0.77, size: 0.2 }, { x: 0.66, y: 0.705, size: 0.17 }, { x: 0.69, y: 0.405, size: 0.1 }, { x: 0.47, y: 0.345, size: 0.095 }, { x: 0.2, y: 0.18, size: 0.095 }, { x: -0.08, y: 0.0, size: 0.095 }] },
+    stairs: { key: '2-1', v0: 872 / 1024, v1: 625 / 1024, pts: [{ x: 0.59, y: 0.86, size: 0.232 }, { x: 0.62, y: 0.705, size: 0.17 }, { x: 0.66, y: 0.405, size: 0.1 }, { x: 0.47, y: 0.345, size: 0.095 }, { x: 0.2, y: 0.18, size: 0.095 }, { x: -0.08, y: 0.0, size: 0.095 }] },
     spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.415] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
   },
   r4: {
