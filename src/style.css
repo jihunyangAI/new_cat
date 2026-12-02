@@ -61,6 +61,8 @@ body {
 
 .room-view {
   aspect-ratio: 9 / 16;
+  /* 그림을 받기 전이나 그래픽 자원을 잃었을 때도 하얗게 뜨지 않게 */
+  background: #2a2420;
 }
 
 .house-view {

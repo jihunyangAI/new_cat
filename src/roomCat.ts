@@ -227,19 +227,17 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   } catch {
     // WebGL을 못 쓰는 브라우저: 방 화면에 진주가 안 보인다 (집 화면에는 보인다)
   }
-  const videos = [makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder)]
-  // 걷기와 달리기 영상은 늘 준비해 둔다. 움직이기 시작하는 순간 바로 나와야 미끄러져 보이지 않는다
-  const moveVideo = {} as Record<Gait, HTMLVideoElement>
-  for (const gait of Object.keys(GAIT) as Gait[]) {
-    const v = makeVideo(videoHolder)
-    v.dataset.clip = GAIT[gait].clip
-    v.src = clipUrl(GAIT[gait].clip)
-    // 뛰어오르기와 뛰어내리기는 한 번만 튼다
-    v.loop = !GAIT[gait].move
-    moveVideo[gait] = v
-  }
-  const allVideos = [...videos, ...Object.values(moveVideo)]
-  /** 걸어가서 할 일의 클립을 미리 골라 받아 둔 것 */
+  // 영상은 다섯 개만 연다: 걷기 전용 하나와 돌려쓰는 넷.
+  // (동작마다 하나씩 열어 두면 아홉 개가 되는데, 영상 하나하나가 그래픽 메모리와 해독기를 차지해서
+  //  메모리가 빠듯한 컴퓨터나 휴대폰에서는 화면이 하얗게 되거나 진주가 사라진다)
+  const videos = [makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder)]
+  // 걷기는 가장 자주 쓰고, 움직이기 시작하는 순간 바로 나와야 해서 늘 준비해 둔다
+  const walkVideo = makeVideo(videoHolder)
+  walkVideo.dataset.clip = GAIT.walk.clip
+  walkVideo.src = clipUrl(GAIT.walk.clip)
+  walkVideo.loop = true
+  const allVideos = [...videos, walkVideo]
+  /** 곧 쓸 클립을 미리 받아 둔 것 (한 번에 하나). key: 무엇을 위한 것인지 */
   let prepared: { key: string; clip: string; scale: number; video: HTMLVideoElement } | null = null
 
   let cur: Playing | null = null
@@ -251,7 +249,15 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let imgH = 1
 
   function freeVideo(): HTMLVideoElement {
-    return videos.find((v) => v !== cur?.video && v !== prev?.p.video && v !== pending?.video && v !== prepared?.video) ?? videos[0]
+    const free = videos.find((v) => v !== cur?.video && v !== prev?.p.video && v !== pending?.video && v !== prepared?.video)
+    if (free) return free
+    // 남는 것이 없으면 미리 받아 둔 것을 내준다
+    if (prepared) {
+      const v = prepared.video
+      prepared = null
+      return v
+    }
+    return videos[0]
   }
 
   function setClip(video: HTMLVideoElement, clip: string) {
@@ -260,9 +266,17 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     video.src = clipUrl(clip)
   }
 
-  function load(scene: Scene, clip: string, scale: number, ready?: HTMLVideoElement) {
+  function load(scene: Scene, clip: string, scale: number) {
     if (pending) pending.video.pause()
-    const video = ready ?? (scene.gait ? moveVideo[scene.gait] : freeVideo())
+    let video: HTMLVideoElement
+    if (scene.gait === 'walk') {
+      video = walkVideo
+    } else if (prepared?.clip === clip) {
+      video = prepared.video
+      prepared = null
+    } else {
+      video = freeVideo()
+    }
     pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0 }
     renderer?.invalidate(video)
     setClip(video, clip)
@@ -275,29 +289,38 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     video.play().catch(() => {})
   }
 
-  /** 걷기 시작할 때: 도착해서 틀 클립을 미리 골라 받아 둔다 (도착하자마자 바로 이어지게) */
-  function prepare(cat: Cat) {
-    const w = cat.walk
-    if (!w) return
-    const key = `still:${cat.until}:${w.then}`
+  function prepareClip(key: string, clip: string, scale: number) {
     if (prepared?.key === key) return
-    const spot = ROOMS[w.dest.room].spots.find((s) => s.id === w.dest.spot)
-    const use = pickClip(w.then, w.dest.room, spot?.surface ?? 'floor', lastClip, Math.random, cat.toy)
     prepared = null
     const video = freeVideo()
-    setClip(video, use.id)
+    setClip(video, clip)
     video.loop = false
     video.load()
-    prepared = { key, clip: use.id, scale: use.scale ?? 1, video }
+    prepared = { key, clip, scale, video }
+  }
+
+  /** 곧 쓸 클립을 미리 받아 둔다 (그 순간이 왔을 때 바로 이어지게) */
+  function prepare(cat: Cat, now: number) {
+    const w = cat.walk
+    if (!w) {
+      // 높은 자리에 앉아 있으면: 다음에는 뛰어내릴 것이다
+      if (ROOMS[cat.place.room].spots.find((s) => s.id === cat.place.spot)?.base) prepareClip('hop:down', GAIT.down.clip, 1)
+      return
+    }
+    // 높은 자리로 걸어가는 중이면: 뛰어오를 클립
+    if (w.on && walkPhase(cat, now).phase !== 'on') return prepareClip('hop:up', GAIT.up.clip, 1)
+    // 그 밖에는 도착해서 틀 클립을 미리 고른다
+    const key = `still:${cat.until}:${w.then}`
+    if (prepared?.key === key) return
+    const spot = ROOMS[w.dest.room].spots.find((sp) => sp.id === w.dest.spot)
+    const use = pickClip(w.then, w.dest.room, spot?.surface ?? 'floor', lastClip, Math.random, cat.toy)
+    prepareClip(key, use.id, use.scale ?? 1)
   }
 
   function startScene(scene: Scene) {
     if (scene.kind === 'still') {
-      if (prepared?.key === scene.key) {
-        const p = prepared
-        prepared = null
-        return load(scene, p.clip, p.scale, p.video)
-      }
+      // 미리 골라 받아 둔 클립이 있으면 그것을 쓴다
+      if (prepared?.key === scene.key) return load(scene, prepared.clip, prepared.scale)
       const use = pickClip(scene.act!, currentRoom, scene.surface, lastClip, Math.random, scene.toy)
       load(scene, use.id, use.scale ?? 1)
       // 다음에 쓸 만한 클립을 미리 받아 둔다
@@ -435,7 +458,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       }
       prev = null
     }
-    if (cat.walk) prepare(cat)
+    prepare(cat, now)
     // 걷는 중에 목적지가 바뀌어도 (부르기, 밥 주기) 걷던 모습은 그대로 이어 간다
     if (scene && cur && !pending && cur.gait !== null && cur.gait === scene.gait) cur.key = scene.key
 
