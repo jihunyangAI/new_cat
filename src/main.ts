@@ -340,7 +340,7 @@ function beginToy(toy: Toy) {
   endMode()
   const r = startToy(cat, gameNow(), viewRoom, toy)
   cat = r.cat
-  if (r.reply === 'asleep') return showToast(t('toast.sleeping'))
+  if (r.reply === 'woke') return woke()
   if (r.reply === 'tired') return showToast(t('toast.tired'))
   if (r.reply !== 'ok') return
   follow = true
@@ -386,7 +386,7 @@ careButtons.bath.addEventListener('click', () => {
   endMode()
   const r = startBath(cat, gameNow(), bathAt)
   cat = r.cat
-  if (r.reply === 'asleep') return showToast(t('toast.sleeping'))
+  if (r.reply === 'woke') return woke()
   if (r.reply !== 'ok') return
   follow = true
   bathPhase = 'go'
@@ -421,6 +421,12 @@ function drawBath() {
   if (phase === 'rinse') showToast(t('hint.bathRinse'), 3500)
 }
 
+/** 자던 진주가 깨어났을 때 */
+function woke() {
+  follow = true
+  showToast(t('toast.woke'))
+}
+
 /** 화면의 점 → 방 그림 위의 점 (CSS px와 비율) */
 function boardPoint(e: PointerEvent) {
   const r = roomBoard.getBoundingClientRect()
@@ -442,10 +448,11 @@ function stroke() {
   const r = pet(cat, gameNow(), mode === 'brush')
   cat = r.cat
   if (r.reply === 'asleep') {
-    // 자는 진주는 깨우지 않는다. 골골 소리만 낸다
+    // 한두 번은 골골거리며 계속 잔다. 이어서 쓰다듬으면 깬다
     if (audioOpen) void play('purr', { volume: 0.35 })
-    showToast(t('toast.sleeping'), 1400)
+    showToast(t('hint.wake'), 2000)
   }
+  if (r.reply === 'woke') woke()
 }
 
 /** 목욕 중 누른 채 움직일 때: 거품 단계면 문지르기, 헹굼 단계면 물 뿌리기 */
@@ -506,7 +513,7 @@ roomView.addEventListener('pointerdown', (e) => {
   if (p.fy < 0.58) return
   const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.8, Math.max(0.2, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
   cat = r.cat
-  if (r.reply === 'asleep') showToast(t('toast.sleeping'), 1400)
+  if (r.reply === 'woke') woke()
   ping.style.left = `${p.x}px`
   ping.style.top = `${p.y}px`
   ping.classList.remove('is-on')
@@ -607,6 +614,11 @@ function tick(ts: number) {
   // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
   if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = {
     // 확인용: 진주를 그 방의 그 자리로 걸어가게 한다
+    // 확인용: 지금 있는 자리에서 바로 잠든다
+    nap: () => {
+      const at = gameNow()
+      cat = { ...advance(cat, at), act: 'sleep', walk: undefined, since: at, until: at + 30 * 60_000 }
+    },
     go: (room: RoomId, x: number, y: number, spot?: string) => {
       cat = walkTo(cat, gameNow(), { room, x, y, spot })
       follow = true

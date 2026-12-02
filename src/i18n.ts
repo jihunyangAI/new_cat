@@ -32,6 +32,8 @@ export const STRINGS = {
   'toast.bowlFood': { ko: '밥그릇을 채웠어', en: 'Food bowl filled', ar: 'عبّيت صحن الأكل' },
   'toast.bowlWater': { ko: '물그릇을 채웠어', en: 'Water bowl filled', ar: 'عبّيت صحن الماي' },
   'toast.sleeping': { ko: '진주는 자는 중… 💤', en: 'Pearl is sleeping… 💤', ar: 'لؤلؤة نايمة… 💤' },
+  'toast.woke': { ko: '진주가 깼어 🥱', en: 'Pearl woke up 🥱', ar: 'لؤلؤة قعدت من النوم 🥱' },
+  'hint.wake': { ko: '진주는 자는 중… 💤 계속 쓰다듬으면 깨어나', en: 'Pearl is sleeping… 💤 Keep petting to wake her', ar: 'لؤلؤة نايمة… 💤 كملي تمسحين عليها عشان تقعد' },
   'toast.tired': { ko: '진주가 너무 피곤해서 못 놀아', en: 'Pearl is too tired to play', ar: 'لؤلؤة تعبانة، ما تبي تلعب' },
   'toast.notHere': { ko: '진주가 이 방에 없어', en: 'Pearl is not in this room', ar: 'لؤلؤة مو في هالغرفة' },
   'hint.brush': { ko: '진주를 살살 빗어 줘', en: 'Brush Pearl gently', ar: 'مشطي لؤلؤة بشويش' },

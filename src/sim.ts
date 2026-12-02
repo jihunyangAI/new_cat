@@ -9,7 +9,7 @@ import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
 
 /** 가만히 하는 일. eat~toy는 돌봄과 관련된 일 */
-export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play' | 'eat' | 'drink' | 'beg' | 'pet' | 'treat' | 'toy' | 'bath' | 'shake'
+export type StillAct = 'sit' | 'loaf' | 'sleep' | 'groom' | 'window' | 'play' | 'eat' | 'drink' | 'beg' | 'pet' | 'treat' | 'toy' | 'bath' | 'shake' | 'wake'
 export type Act = StillAct | 'walk' | 'run'
 export type Toy = 'feather' | 'laser' | 'ball'
 
@@ -57,6 +57,8 @@ export interface Cat {
   brush?: boolean
   /** 목욕 중: 거품을 낸 정도와 헹군 정도 (0 ~ 1) */
   bath?: { soap: number; rinse: number }
+  /** 자는 동안 쓰다듬은 횟수와 마지막으로 쓰다듬은 시각 (몇 번 이어서 쓰다듬으면 깬다) */
+  nudge?: { n: number; at: number }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
   begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
@@ -93,6 +95,10 @@ const TOY_MS = 45 * SEC
 /** 욕조에서 이만큼 기다리면 스스로 나온다 */
 const BATH_MS = 3 * MIN
 const SHAKE_MS = 5 * SEC
+/** 깨어나서 하품하고 기지개를 켜는 시간 */
+const WAKE_MS = 7 * SEC
+/** 자는 진주는 이만큼 이어서 쓰다듬으면 깬다 */
+const NUDGES_TO_WAKE = 3
 
 type Surface = Spot['surface'] | 'open'
 
@@ -196,6 +202,8 @@ function duration(act: StillAct, slot: LightSlot, rng: Rng): number {
       return BATH_MS
     case 'shake':
       return SHAKE_MS
+    case 'wake':
+      return WAKE_MS
   }
 }
 
@@ -376,6 +384,8 @@ function next(cat: Cat, t: number): Cat {
     if (!starving && !rested && rng() < 0.9 * (1 - ENERGY[slot])) return doing(base, 'sleep', duration('sleep', slot, rng))
   }
 
+  // 깨워서 일어났다: 한동안은 깨어서 앉아 있는다 (깨우자마자 도로 자면 깨운 보람이 없다)
+  if (cat.act === 'wake') return doing(base, 'sit', between(rng, 15, 25) * SEC)
   // 욕조에서 한참 기다렸다: 스스로 나온다
   if (cat.act === 'bath') return leaveBath(cat, t, seed)
   // 몸을 털고 나면 한동안 그루밍
@@ -504,7 +514,13 @@ export function whereNow(cat: Cat, now: number): Where {
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----
 
-export type Reply = 'ok' | 'asleep' | 'tired' | 'busy' | 'no'
+/** woke: 자고 있어서 그 일은 하지 않았지만, 깨어났다 */
+export type Reply = 'ok' | 'asleep' | 'woke' | 'tired' | 'busy' | 'no'
+
+/** 자는 진주를 깨운다: 하품하고 기지개를 켠다 */
+function wake(cat: Cat, now: number): Cat {
+  return doing(fresh(cat, now), 'wake', WAKE_MS)
+}
 
 /** 방의 앞쪽 바닥 가운데 (간식, 놀이를 하러 오는 자리) */
 function frontOf(room: RoomId): Place {
@@ -550,7 +566,12 @@ export function giveTreat(cat: Cat, now: number, room: RoomId): Cat {
 export function pet(cat: Cat, now: number, brush: boolean): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
   if (cat.walk) return { cat, reply: 'busy' }
-  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (cat.act === 'sleep') {
+    // 한두 번 쓰다듬으면 골골거리며 계속 잔다. 이어서 여러 번 쓰다듬으면 깬다
+    const n = cat.nudge && now - cat.nudge.at < 10 * SEC ? cat.nudge.n + 1 : 1
+    if (n >= NUDGES_TO_WAKE) return { cat: wake(cat, now), reply: 'woke' }
+    return { cat: { ...cat, nudge: { n, at: now } }, reply: 'asleep' }
+  }
   if (eating(cat) || bathing(cat)) return { cat, reply: 'busy' }
   // 이미 쓰다듬는 중이면 조금 더 이어진다
   if (cat.act === 'pet' && !!cat.brush === brush) return { cat: { ...cat, until: now + PET_MS }, reply: 'ok' }
@@ -560,7 +581,8 @@ export function pet(cat: Cat, now: number, brush: boolean): { cat: Cat; reply: R
 /** 장난감 놀이 시작: 그 방 앞쪽으로 와서 논다 */
 export function startToy(cat: Cat, now: number, room: RoomId, toy: Toy): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
-  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  // 자고 있으면 먼저 깨운다 (놀이는 깬 뒤에 다시 시작한다)
+  if (cat.act === 'sleep') return { cat: wake(cat, now), reply: 'woke' }
   if (bathing(cat)) return { cat, reply: 'busy' }
   if (needsAt(cat, now).energy < 0.12) return { cat, reply: 'tired' }
   return { cat: { ...going(fresh(cat, now), frontOf(room), true, 'toy', TOY_MS), toy }, reply: 'ok' }
@@ -576,7 +598,8 @@ export function stopToy(cat: Cat, now: number): Cat {
 /** 부르기: 그 자리로 걸어온다. 자거나 먹는 중이면 안 오고, 가끔은 그냥 안 온다 */
 export function call(cat: Cat, now: number, place: Place): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
-  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  // 자고 있으면 부르는 소리에 깬다 (오지는 않는다. 깬 뒤에 다시 부르면 온다)
+  if (cat.act === 'sleep') return { cat: wake(cat, now), reply: 'woke' }
   if (eating(cat) || cat.act === 'toy' || bathing(cat)) return { cat, reply: 'busy' }
   const rng = rngFrom(cat.seed)
   const seed = Math.floor(rng() * 0xffffffff)
@@ -603,7 +626,7 @@ export function tubPlace(): Place | null {
 export function startBath(cat: Cat, now: number, at: Place | null = tubPlace()): { cat: Cat; reply: Reply } {
   cat = advance(cat, now)
   if (!at) return { cat, reply: 'no' }
-  if (cat.act === 'sleep') return { cat, reply: 'asleep' }
+  if (cat.act === 'sleep') return { cat: wake(cat, now), reply: 'woke' }
   if (cat.act === 'bath' || cat.walk?.then === 'bath') return { cat, reply: 'ok' }
   // 가기 싫어서 느릿느릿 걸어간다
   return { cat: going(fresh(cat, now), at, false, 'bath', BATH_MS), reply: 'ok' }

@@ -133,6 +133,12 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a070-sulk', w: 1 },
   ],
   shake: [{ id: 'a010-shake', w: 1 }],
+  // 깨어나기: 하품, 기지개
+  wake: [
+    { id: 'a001-yawn', w: 3 },
+    { id: 'a002-stretch', w: 2, surfaces: FLOORISH },
+    { id: 'a003-hind-stretch', w: 1, surfaces: FLOORISH },
+  ],
   // 장난감 놀이는 TOY_CLIPS에서 고른다 (장난감이 정해지지 않았을 때만 이것을 쓴다)
   toy: [{ id: 'a034-butt-wiggle', w: 1 }],
 }

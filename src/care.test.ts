@@ -125,13 +125,36 @@ describe('쓰다듬기, 놀기, 부르기', () => {
     expect(more.cat.until).toBeGreaterThan(a.cat.until)
   })
 
-  it('자는 진주는 쓰다듬어도, 놀자고 해도, 불러도 깨지 않는다', () => {
+  it('자는 진주는 한두 번 쓰다듬어서는 깨지 않고, 이어서 쓰다듬으면 깬다', () => {
     const t = bahrain(2)
     const asleep: Cat = { ...awake(t), act: 'sleep', until: t + 30 * MIN }
-    expect(pet(asleep, t, false).reply).toBe('asleep')
-    expect(startToy(asleep, t, 'r2', 'feather').reply).toBe('asleep')
-    expect(call(asleep, t, { room: 'r2', x: 0.3, y: 0.8 }).reply).toBe('asleep')
-    expect(pet(asleep, t, false).cat.act).toBe('sleep')
+    const a = pet(asleep, t, false)
+    expect(a.reply).toBe('asleep')
+    expect(a.cat.act).toBe('sleep')
+    const b = pet(a.cat, t + SEC, false)
+    expect(b.reply).toBe('asleep')
+    const c = pet(b.cat, t + 2 * SEC, false)
+    expect(c.reply).toBe('woke')
+    expect(c.cat.act).toBe('wake')
+    // 띄엄띄엄 쓰다듬으면 처음부터 다시 센다
+    const late = pet(b.cat, t + 30 * SEC, false)
+    expect(late.reply).toBe('asleep')
+  })
+
+  it('부르거나 장난감을 꺼내면 깬다. 깬 뒤에는 한동안 깨어 있어서 놀 수 있다', () => {
+    const t = bahrain(2)
+    const asleep: Cat = { ...awake(t), act: 'sleep', until: t + 30 * MIN }
+    expect(call(asleep, t, { room: 'r2', x: 0.3, y: 0.8 }).reply).toBe('woke')
+    const r = startToy(asleep, t, 'r2', 'feather')
+    expect(r.reply).toBe('woke')
+    expect(r.cat.act).toBe('wake')
+    // 하품과 기지개가 끝나면 앉아 있다 (늦은 밤이어도 바로 다시 자지 않는다)
+    const up = advance(r.cat, t + 10 * SEC)
+    expect(up.act).toBe('sit')
+    expect(startToy(up, t + 10 * SEC, 'r2', 'feather').reply).toBe('ok')
+    // 밥과 물은 깨우지 않는다
+    expect(feed(asleep, t).act).toBe('sleep')
+    expect(giveWater(asleep, t).act).toBe('sleep')
   })
 
   it('장난감으로 놀면 즐거워지고, 한참 놀면 지쳐서 스스로 그만둔다', () => {
@@ -268,10 +291,10 @@ describe('목욕', () => {
     expect(after).toBeLessThan(0.6)
   })
 
-  it('한참 내버려 두면 스스로 나온다. 자는 진주는 목욕시키지 않는다', () => {
+  it('한참 내버려 두면 스스로 나온다. 자는 진주는 목욕시키지 않고 깨우기만 한다', () => {
     const { cat, at } = inTub(bahrain(19))
     expect(bathing(advance(cat, at + 4 * MIN))).toBe(false)
     const asleep: Cat = { ...awake(bahrain(2)), act: 'sleep', until: bahrain(2) + 30 * MIN }
-    expect(startBath(asleep, bahrain(2), tub).reply).toBe('asleep')
+    expect(startBath(asleep, bahrain(2), tub).reply).toBe('woke')
   })
 })
