@@ -727,3 +727,127 @@ body {
 .house-rail[hidden] {
   display: none;
 }
+
+/* ---- 옥상 시계탑 (clockTower.ts) ---- */
+
+.tower-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+/* 난간과 꽃 뒤에 선다 (tools/build_tower.py) */
+.room-tower {
+  opacity: 0;
+  -webkit-mask: url(/assets/bg/r9-tower.webp) 0 0 / 100% 100%;
+  mask: url(/assets/bg/r9-tower.webp) 0 0 / 100% 100%;
+}
+
+.room-tower.is-on {
+  opacity: 1;
+}
+
+/* 2층 지붕 난간 뒤 */
+.house-tower {
+  clip-path: inset(0 0 73.6% 0);
+}
+
+.tower {
+  position: absolute;
+  aspect-ratio: 802 / 2647;
+}
+
+.room-tower .tower {
+  left: 25%;
+  top: 3%;
+  width: 34%;
+}
+
+.house-tower .tower {
+  left: 31.2%;
+  top: 1.2%;
+  width: 11.6%;
+}
+
+.tower-img,
+.tower svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 시간대마다 배경의 빛에 맞춘다 */
+.tower-img {
+  transition: filter 1s;
+}
+
+[data-slot='morning'] .tower-img {
+  filter: sepia(0.14) hue-rotate(-8deg) saturate(1.1) brightness(0.98);
+}
+
+[data-slot='sunset'] .tower-img {
+  filter: sepia(0.3) hue-rotate(-16deg) saturate(1.4) brightness(0.88);
+}
+
+[data-slot='night'] .tower-img {
+  filter: brightness(0.5) saturate(0.85);
+}
+
+[data-slot='late'] .tower-img {
+  filter: brightness(0.32) saturate(0.7);
+}
+
+/* 밤에는 시계판에 불이 켜진다 */
+.tower-glow {
+  fill: #ffe9b8;
+  opacity: 0;
+  transition: opacity 1s;
+}
+
+[data-slot='night'] .tower-glow {
+  opacity: 0.4;
+  filter: drop-shadow(0 0 40px rgb(255 214 140 / 0.9));
+}
+
+[data-slot='late'] .tower-glow {
+  opacity: 0.45;
+  filter: drop-shadow(0 0 40px rgb(255 214 140 / 0.8));
+}
+
+.hand-hour,
+.hand-minute {
+  fill: #16235a;
+  stroke: #c9962f;
+  stroke-width: 4;
+  filter: drop-shadow(3px 5px 3px rgb(0 0 0 / 0.35));
+}
+
+.hand-second {
+  fill: #c8466f;
+}
+
+.hand-pin {
+  fill: #c9962f;
+}
+
+.hand-pearl {
+  fill: #fbf3ee;
+}
+
+.tower-date,
+.tower-year {
+  text-anchor: middle;
+  fill: #f6dc9c;
+  font-family: Georgia, 'Nanum Myeongjo', 'Noto Serif KR', Batang, 'Noto Naskh Arabic', serif;
+  font-weight: 700;
+}
+
+.tower-date {
+  font-size: 104px;
+}
+
+.tower-year {
+  font-size: 54px;
+}

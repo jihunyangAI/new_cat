@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { handAngles, towerDate } from './clockTower'
 import { bahrainClock, bahrainDateKey, bahrainTimeOfDay, formatBahrainHHMM, lightSlot, timeOfDay } from './time'
 
 describe('bahrainClock', () => {
@@ -72,5 +73,20 @@ describe('lightSlot (조명 5단계)', () => {
     [19 * 60, 'night'],
   ])('%i분 → %s', (m, slot) => {
     expect(lightSlot(m)).toBe(slot)
+  })
+})
+
+describe('옥상 시계탑', () => {
+  it('바늘이 바레인 시각을 가리킨다', () => {
+    // 바레인 15:30:15
+    expect(handAngles(Date.parse('2026-12-14T12:30:15Z'))).toEqual({ hour: 105.125, minute: 181.5, second: 90 })
+    expect(handAngles(Date.parse('2026-12-14T21:00:00Z'))).toEqual({ hour: 0, minute: 0, second: 0 })
+  })
+
+  it('날짜는 바레인 날짜이고 언어를 따른다', () => {
+    const t = Date.parse('2026-12-31T21:30:00Z')
+    expect(towerDate(t, 'ko')).toEqual(['1월 1일', '금요일 · 2027'])
+    expect(towerDate(t, 'en')).toEqual(['1 January', 'Friday · 2027'])
+    expect(towerDate(t, 'ar')[0]).toContain('يناير')
   })
 })

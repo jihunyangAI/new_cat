@@ -2,6 +2,7 @@
 
 import './style.css'
 import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
+import { createClockTower } from './clockTower'
 import { createHouseCat } from './houseCat'
 import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
@@ -42,6 +43,8 @@ let viewRoom: RoomId = START_ROOM
 let slot: LightSlot | null = null
 /** 세로 화면에서 방 그림의 어느 높이를 가운데에 둘지 (0 위 ~ 1 아래). 진주가 보이면 진주를 따라간다 */
 const FOCUS_EMPTY = 0.68
+/** 진주가 없는 옥상에서는 시계탑을 보여 준다 */
+const FOCUS_TOWER = 0.26
 let focusY = FOCUS_EMPTY
 
 /** 방 화면이 진주를 따라다니는가. 집 화면에서 방을 고르면 꺼지고, "진주에게 가기"로 다시 켠다 */
@@ -112,6 +115,8 @@ const roomImg = el('img', 'room-img is-top', roomBoard)
 roomImg.alt = ''
 roomImg.draggable = false
 roomImg.addEventListener('load', () => roomImg.classList.remove('is-loading'))
+// 옥상 시계탑 (진주 뒤)
+const roomTower = createClockTower(roomBoard, 'room-tower')
 const roomCanvas = el('canvas', 'room-canvas', roomBoard)
 // 진주 앞을 가리는 물건 (욕조 앞벽): 방 그림을 그 모양으로 오려 진주 위에 한 번 더 그린다
 const roomFront = el('img', 'room-img room-front', roomBoard)
@@ -159,6 +164,7 @@ const houseView = el('section', 'house-view', stage)
 const houseImg = el('img', 'house-img', houseView)
 houseImg.alt = ''
 houseImg.draggable = false
+const houseTower = createClockTower(houseView, 'house-tower')
 const roomButtons = new Map<RoomId, HTMLButtonElement>()
 for (const id of ROOM_IDS) {
   const r = ROOMS[id].rect
@@ -632,7 +638,7 @@ function tick(ts: number) {
       follow = true
     }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
-  const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
+  const want = pos ? pos.y - pos.size * 0.45 : viewRoom === 'r9' ? FOCUS_TOWER : FOCUS_EMPTY
   if (Math.abs(want - focusY) > 0.002) {
     focusY += (want - focusY) * 0.06
     placeRoom()
@@ -664,6 +670,7 @@ function drawRoom() {
       roomFront.hidden = true
     }
   }
+  roomTower.layer.classList.toggle('is-on', viewRoom === 'r9')
   roomTag.textContent = ROOMS[viewRoom].name[getLang()]
   for (const [id, b] of roomButtons) {
     b.classList.toggle('is-viewing', id === viewRoom)
@@ -696,8 +703,13 @@ function drawClock() {
   clockSlot.textContent = t(`slot.${slot}`)
 }
 
+function drawTowers() {
+  for (const tower of [roomTower, houseTower]) tower.draw(gameNow(), getLang())
+}
+
 function drawTexts() {
   const lang = getLang()
+  drawTowers()
   document.documentElement.lang = lang
   document.documentElement.dir = dirOf(lang)
   title.textContent = t('cat.name')
@@ -733,4 +745,5 @@ drawMeters()
 setInterval(drawMeters, 500)
 drawClock()
 setInterval(drawClock, speed > 1 ? 500 : 15_000)
+setInterval(drawTowers, 250)
 requestAnimationFrame(tick)
