@@ -3,7 +3,8 @@
 // - 같은 기준 자세의 클립끼리는 바로 이어 붙이고, 자세가 바뀌거나 걷기가 끼면 잠깐 겹쳐 바꾼다.
 // - 걷는 동안에는 걷기 클립을 틀어 놓고 화면 위에서 실제로 옮긴다.
 
-import { CLIP_META, GAIT, clipUrl, pickClip, type Gait } from './clips'
+import { ClipCache } from './clipCache'
+import { CLIP_META, GAIT, pickClip, type Gait } from './clips'
 import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkDistance, walkLegs, type Heading } from './house'
 import { AlphaRenderer, type Layer, type Rect, type RoomRenderer } from './renderer'
 import { Canvas2DRenderer } from './renderer2d'
@@ -244,10 +245,11 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   const videos = [makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder)]
   // 걷기는 가장 자주 쓰고, 움직이기 시작하는 순간 바로 나와야 해서 늘 준비해 둔다
   const walkVideo = makeVideo(videoHolder)
-  walkVideo.dataset.clip = GAIT.walk.clip
-  walkVideo.src = clipUrl(GAIT.walk.clip)
   walkVideo.loop = true
   const allVideos = [...videos, walkVideo]
+  // 걸음 클립은 언제든 바로 필요하므로 지우지 않는다
+  const gaitClips = Object.values(GAIT).map((g) => g.clip)
+  const cache = new ClipCache(() => [...allVideos.map((v) => v.dataset.clip), ...gaitClips])
   /** 곧 쓸 클립을 미리 받아 둔 것 (한 번에 하나). key: 무엇을 위한 것인지 */
   let prepared: { key: string; clip: string; scale: number; video: HTMLVideoElement } | null = null
 
@@ -256,6 +258,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let pending: Playing | null = null
   let curFadeStart = 0
   let lastClip = ''
+  let clipErrors = 0
+  let warmed = false
   let imgW = 1
   let imgH = 1
 
@@ -274,7 +278,27 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   function setClip(video: HTMLVideoElement, clip: string) {
     if (video.dataset.clip === clip) return
     video.dataset.clip = clip
-    video.src = clipUrl(clip)
+    const ready = cache.ready(clip)
+    if (ready) {
+      video.src = ready
+      return
+    }
+    // 받는 동안 앞 클립의 장면이 남지 않게 비운다
+    video.removeAttribute('src')
+    video.load()
+    fetchClip(video, clip)
+  }
+
+  /** 클립을 받아서 (그사이 다른 클립으로 바뀌지 않았으면) 넣는다 */
+  function fetchClip(video: HTMLVideoElement, clip: string) {
+    cache.get(clip).then(
+      (url) => {
+        if (video.dataset.clip !== clip || video.getAttribute('src') === url) return
+        video.src = url
+        if (video === cur?.video || video === pending?.video) video.play().catch(() => {})
+      },
+      () => {}, // 실패하면 아래 1초마다의 확인에서 다시 받는다
+    )
   }
 
   function load(scene: Scene, clip: string, scale: number) {
@@ -296,7 +320,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     // 걷기와 달리기는 반복 클립이라 어디서 이어 틀어도 된다. 되감으면 그 순간 걸음이 끊긴다
     if (scene.kind === 'still' || hop) video.currentTime = 0
     // 뛰는 클립은 뛰는 시간에 딱 맞게 튼다
-    video.playbackRate = hop ? GAIT[scene.gait!].cycle / (HOP_MS / 1000) : 1
+    // (아직 받는 중이면 다 받았을 때 빠르기가 기본값으로 돌아가므로 기본값도 함께 정한다)
+    video.defaultPlaybackRate = hop ? GAIT[scene.gait!].cycle / (HOP_MS / 1000) : 1
+    video.playbackRate = video.defaultPlaybackRate
     video.play().catch(() => {})
   }
 
@@ -336,10 +362,16 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       load(scene, use.id, use.scale ?? 1)
       // 다음에 쓸 만한 클립을 미리 받아 둔다
       const nextUse = pickClip(scene.act!, currentRoom, scene.surface, use.id, Math.random, scene.toy)
-      if (nextUse.id !== use.id) fetch(clipUrl(nextUse.id)).catch(() => {})
+      if (nextUse.id !== use.id) cache.get(nextUse.id).catch(() => {})
     } else {
       load(scene, GAIT[scene.gait!].clip, 1)
     }
+  }
+
+  setClip(walkVideo, GAIT.walk.clip)
+  // 처음에 진주가 나온 뒤, 나머지 걸음도 하나씩 미리 받아 둔다 (느린 통신에서 걷기 시작할 때 사라지지 않게)
+  function warmGaits() {
+    gaitClips.reduce((wait, clip) => wait.then(() => cache.get(clip)).then(() => {}, () => {}), Promise.resolve())
   }
 
   function finished(p: Playing): boolean {
@@ -516,6 +548,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     prepare(cat, now)
     // 걷는 중에 목적지가 바뀌어도 (부르기, 밥 주기) 걷던 모습은 그대로 이어 간다
     if (scene && cur && !pending && cur.gait !== null && cur.gait === scene.gait) cur.key = scene.key
+    // 아직 받는 중인 걸음도 마찬가지 (우다다에서 구간이 바뀔 때마다 새로 받기 시작하지 않게)
+    if (scene && pending && pending.gait !== null && pending.gait === scene.gait) pending.key = scene.key
 
     if (!scene) {
       // 진주가 이 방에 없다: 있던 진주는 서서히 사라진다
@@ -570,7 +604,18 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         const broken = !!v.error || (p === pending && ts - p.asked > 6000 && v.readyState < 2)
         if (broken) {
           p.asked = ts
-          v.load()
+          if (v.error) {
+            // 한두 번은 다시 넣어 본다. 거듭 실패하면 blob 영상을 못 읽는 브라우저로 보고 파일 주소를 바로 준다
+            console.warn('clip', p.clip, v.error.code, v.error.message)
+            if (++clipErrors >= 3) cache.disableBlob()
+            const url = cache.ready(p.clip)
+            if (url) v.src = url
+            else fetchClip(v, p.clip)
+          } else if (!v.hasAttribute('src')) {
+            fetchClip(v, p.clip)
+          } else {
+            v.load()
+          }
           v.play().catch(() => {})
         } else if (v.paused && !v.ended) {
           v.play().catch(() => {})
@@ -593,6 +638,10 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         cur = p
         pending = null
         if (p.kind === 'still') lastClip = p.clip
+        if (!warmed) {
+          warmed = true
+          warmGaits()
+        }
         canvas.dataset.clip = p.clip
         shown = true
         onClip(p.clip, p.kind, p.pos)
