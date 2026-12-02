@@ -120,7 +120,7 @@ function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading;
   const R = ROOMS[viewRoom]
   if (R.stairs && w.stair === R.stairs.key) {
     // 계단 위: 방 그림에 그려진 계단을 따라 오르내린다
-    return alongStairs(R.stairs.pts, w.stairF / R.stairs.end, w.climb < 0, cat.act === 'run')
+    return alongStairs(R.stairs.pts, w.stairF / R.stairs.end, w.climb < 0)
   }
   // 방을 가로지르는 중: 집 화면의 가로 위치를 이 방의 바닥 앞쪽 길로 옮긴다
   return { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y: WALK_Y, size: sizeAtY(WALK_Y), dir: 'side', left: w.left }
@@ -133,23 +133,23 @@ function airborne(f: number, move: [number, number] | undefined): number {
   return t * t * (3 - 2 * t)
 }
 
-/** 한 단을 오르내리는 동안의 움직임: 디딤판 위에 머물렀다가 다음 단으로 올라선다 */
+/** 한 단을 오르내리는 동안의 움직임: 거의 고르게 걷되 단 위에서 아주 조금 느려진다
+ *  (단마다 멈췄다가 올라서면 펄쩍펄쩍 뛰는 것처럼 보인다) */
 function stepEase(f: number): number {
-  const t = Math.min(1, Math.max(0, (f - 0.25) / 0.5))
-  return t * t * (3 - 2 * t)
+  return lerp(f, f * f * (3 - 2 * f), 0.25)
 }
 
-/** 계단 길의 한 구간을 가는 데 드는 시간 (한 단 = 1). 바닥 구간은 보이는 거리와 몸 크기로 정한다 */
+/** 계단 길의 한 구간을 가는 데 드는 시간 (한 단 = 1, 약 1초). 바닥 구간은 보이는 거리와 몸 크기로 정한다 */
 function stairCost(p: StairPt, q: StairPt): number {
   if (q.step) return 1
-  return (walkDistance(p, q) / (0.425 * ((p.size + q.size) / 2))) * 0.65 * 2
+  return (walkDistance(p, q) / (0.425 * ((p.size + q.size) / 2))) * 0.8
 }
 
 /** 옆으로 난 계단에서의 몸 기울기 (라디안) */
 const STAIR_TILT = 0.5
 
-/** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳. up: 올라가는 중. smooth: 뛰는 중이라 단마다 멈추지 않는다 */
-function alongStairs(pts: StairPt[], t: number, up: boolean, smooth: boolean): Pos & { dir: Heading; left: boolean } {
+/** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳. up: 올라가는 중 */
+function alongStairs(pts: StairPt[], t: number, up: boolean): Pos & { dir: Heading; left: boolean } {
   const costs = pts.slice(1).map((q, i) => stairCost(pts[i], q))
   let d = Math.min(1, Math.max(0, t)) * costs.reduce((a, b) => a + b, 0)
   let i = 0
@@ -157,7 +157,7 @@ function alongStairs(pts: StairPt[], t: number, up: boolean, smooth: boolean): P
   const p = pts[i]
   const q = pts[i + 1]
   const f = Math.min(1, d / costs[i])
-  const pos = mix(p, q, q.step && !smooth ? stepEase(f) : f)
+  const pos = mix(p, q, q.step ? stepEase(f) : f)
   // 옆으로 난 계단에서는 머리가 오르막 쪽으로 들리게 몸을 기울인다
   const tilt = q.step && q.side ? (q.x < p.x ? STAIR_TILT : -STAIR_TILT) : 0
   return { ...pos, tilt, dir: q.side ? 'side' : up ? 'back' : 'front', left: up ? q.x < p.x : q.x > p.x }
@@ -182,7 +182,8 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
 
   if (cat.walk) {
     const pos = walkPos(cat, now, viewRoom)!
-    const kind = cat.act === 'run' ? 'run' : 'walk'
+    // 뛰어가는 중이어도 계단은 걸어서 오르내린다
+    const kind = cat.act === 'run' && !w.stair ? 'run' : 'walk'
     // 높은 자리를 오르내리는 중: 뛰어내릴 때는 앞모습, 뛰어오를 때는 뒷모습
     const ph = walkPhase(cat, now)
     if (ph.phase === 'off' || ph.phase === 'on') {
@@ -368,16 +369,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
    *  걸음보다 빨리 옮기면 발이 바닥에서 미끄러지고, 느리게 옮기면 제자리걸음으로 보인다 */
   let strideFrom: Pos | null = null
   let strideRate = 1
-  function matchStride(scene: Scene, dt: number, onStairs: boolean) {
+  function matchStride(scene: Scene, dt: number) {
     if (!cur || !cur.gait || GAIT[cur.gait].move || cur.key !== scene.key || dt <= 0) {
       strideFrom = null
-      return
-    }
-    // 계단에서는 한 단에 한 걸음 (단마다 멈칫하므로 순간 속도에 맞추면 걸음이 들쭉날쭉해진다)
-    if (onStairs && cur.gait !== 'run') {
-      strideFrom = null
-      strideRate = 1.4
-      if (cur.video.playbackRate !== strideRate) cur.video.playbackRate = strideRate
       return
     }
     const now = cur.pos
@@ -560,9 +554,11 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
           p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
-      matchStride(scene, dt, onStairs)
+      matchStride(scene, dt)
     }
 
+    // 모습이 잇달아 바뀌면 앞앞 모습의 영상이 화면 밖에서 계속 돌아간다: 멈춘다
+    for (const v of allVideos) if (!v.paused && v !== cur?.video && v !== prev?.p.video && v !== pending?.video) v.pause()
     for (const v of allVideos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)
 
     // 브라우저가 재생을 거절하거나 (뒤로 간 탭의 절전 등) 영상이 깨지면 1초마다 다시 시도한다

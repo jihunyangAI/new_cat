@@ -22,6 +22,8 @@ export interface HousePt {
   stair?: StairKey
   /** 벽이나 바닥 속 (계단이 층 사이를 지나는 곳). 이런 점 둘 사이를 지날 때는 보이지 않는다 */
   inside?: boolean
+  /** 뛰어가는 길의 계단: 계단에서는 뛰지 않고 걸으므로 그만큼 길게 친다 (없으면 1) */
+  brake?: number
 }
 
 /** 방 배경에서 바닥이 보이는 높이 범위 (이 범위를 집 그림의 바닥 띠에 옮긴다) */
@@ -76,20 +78,23 @@ const STAIRS_INSIDE: Record<StairKey, number[]> = {
   '1-0': [1, 2, 3],
 }
 /** 계단은 바닥보다 천천히 간다 (한 단씩 디딘다). 같은 거리를 몇 배 길게 치는지 */
-const STAIR_SLOW: Record<StairKey, number> = { '2-1': 1.4, '1-0': 2.1 }
+// 값은 한 단을 오르는 시간이 걷기 클립의 걸음 속도와 맞게 정했다 (한 단에 1초쯤)
+const STAIR_SLOW: Record<StairKey, number> = { '2-1': 2.5, '1-0': 2.5 }
+/** 뛰어가는 길에서 계단을 몇 배 더 길게 치는지: 달리기는 걷기의 4배 빠르므로 계단에서는 걷기보다 조금 빠른 정도가 된다 */
+const RUN_BRAKE = 3.2
 
 /** 길 한 구간의 길이 (계단은 STAIR_SLOW만큼 길게 친다) */
 function segLength(p: HousePt, q: HousePt): number {
   // 천장 속을 지나는 구간은 얼른 지나간다 (집 화면에서 오래 사라져 있지 않게)
-  if (p.stair === '2-1' && q.stair === '2-1' && p.inside && q.inside) return Math.hypot(q.u - p.u, q.v - p.v) * 0.3
-  const slow = p.stair && p.stair === q.stair ? STAIR_SLOW[p.stair] : 1
+  if (p.stair === '2-1' && q.stair === '2-1' && p.inside && q.inside) return Math.hypot(q.u - p.u, q.v - p.v) * 0.3 * (p.brake ?? 1)
+  const slow = p.stair && p.stair === q.stair ? STAIR_SLOW[p.stair] * (p.brake ?? 1) : 1
   return Math.hypot(q.u - p.u, q.v - p.v) * slow
 }
 
 /** 층마다 계단이 있는 방 */
 const STAIR_ROOM: Record<Row, RoomId> = { 0: 'r9', 1: 'r6', 2: 'r7' }
 
-function stairsBetween(from: number, to: number): HousePt[] {
+function stairsBetween(from: number, to: number, run: boolean): HousePt[] {
   const out: HousePt[] = []
   const up = from > to
   for (let f = from; f !== to; f += up ? -1 : 1) {
@@ -98,21 +103,21 @@ function stairsBetween(from: number, to: number): HousePt[] {
     const key = (lowerRow + '-' + upperRow) as StairKey
     const climb = STAIRS[key]
     // 계단의 아래쪽 절반은 아래층 방, 위쪽 절반은 위층 방으로 본다
-    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow], stair: key, inside: STAIRS_INSIDE[key].includes(i) }))
+    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow], stair: key, inside: STAIRS_INSIDE[key].includes(i), ...(run ? { brake: RUN_BRAKE } : {}) }))
     out.push(...(up ? pts : pts.reverse()))
   }
   return out
 }
 
 /** a → b 걸어가는 길: 바닥으로 내려와서 → (다른 층이면 계단) → 도착할 방 바닥 → 도착 점 */
-export function route(a: Place, b: Place): HousePt[] {
+export function route(a: Place, b: Place, run = false): HousePt[] {
   const start = toHouse(a.room, a.x, a.y)
   const end = toHouse(b.room, b.x, b.y)
   if (a.room === b.room) return [start, end]
   const pts: HousePt[] = [start, toHouse(a.room, a.x, WALK_Y)]
   const ra = ROOMS[a.room].row
   const rb = ROOMS[b.room].row
-  if (ra !== rb) pts.push(...stairsBetween(ra, rb))
+  if (ra !== rb) pts.push(...stairsBetween(ra, rb, run))
   pts.push(toHouse(b.room, b.x, WALK_Y), end)
   return pts
 }

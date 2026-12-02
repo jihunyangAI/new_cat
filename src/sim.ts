@@ -319,7 +319,7 @@ function baseOf(p: Place): { x: number; y: number } | undefined {
 }
 
 function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
-  const pts = route(base.place, dest)
+  const pts = route(base.place, dest, run)
   const len = pathLength(pts)
   const sameRoom = dest.room === base.place.room
   if (sameRoom ? roomDistance(base.place, dest) < 0.03 : len < 0.004) return doing({ ...base, place: dest }, then, thenFor)

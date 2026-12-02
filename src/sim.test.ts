@@ -332,31 +332,41 @@ describe('보는 쪽으로만 간다', () => {
 })
 
 describe('계단', () => {
-  it('오르내릴 때 발이 디딤판 위에 머무르고, 단을 빠뜨리지 않는다', () => {
+  it('한 단씩 빠뜨리지 않고, 멈칫거리거나 펄쩍 뛰지 않고 고르게 걷는다', () => {
     const t = bahrain(19)
     const start = (room: 'r2' | 'r9'): Cat => ({ ...initCat(t, 4), place: { room, x: 0.5, y: 0.86, spot: 'floor' }, act: 'sit', since: t, until: t + 30_000, walk: undefined })
     for (const cat of [walkTo(start('r2'), t, { room: 'r9', x: 0.55, y: 0.84 }), walkTo(start('r9'), t, { room: 'r2', x: 0.5, y: 0.86 })]) {
       for (const room of ['r7', 'r6'] as const) {
         const treads = ROOMS[room].stairs!.pts.filter((p) => p.step && p.y > 0.02)
         const top = treads[treads.length - 1].y
-        let on = 0
         let all = 0
+        let prev: number | null = null
+        const moves: number[] = []
         const touched = new Set<number>()
         for (let at = cat.since; at < cat.until; at += 50) {
           const w = whereNow(cat, at)
-          if (w.room !== room || w.stair !== ROOMS[room].stairs!.key) continue
+          if (w.room !== room || w.stair !== ROOMS[room].stairs!.key) {
+            prev = null
+            continue
+          }
           const pos = sceneFor(cat, at, room)!.pos
           // 층계참을 옆으로 건너는 구간은 뺀다
-          if (pos.y > treads[0].y || pos.y < top || (room === 'r7' && pos.y < 0.4035 && pos.y > 0.357)) continue
-          all++
-          const i = treads.findIndex((p) => Math.hypot(p.x - pos.x, p.y - pos.y) < 0.002)
-          if (i >= 0) {
-            on++
-            touched.add(i)
+          if (pos.y > treads[0].y || pos.y < top || (room === 'r7' && pos.y < 0.4041 && pos.y > 0.357)) {
+            prev = null
+            continue
           }
+          all++
+          // 지금 몇째 단인지 (단과 단 사이는 소수)
+          const i = treads.findIndex((p, j) => j > 0 && pos.y >= p.y)
+          const rung = i - 1 + (treads[i - 1].y - pos.y) / (treads[i - 1].y - treads[i].y)
+          touched.add(Math.round(rung))
+          if (prev !== null) moves.push(Math.abs(rung - prev))
+          prev = rung
         }
         expect(all, room).toBeGreaterThan(40)
-        expect(on / all, room).toBeGreaterThan(0.45)
+        // 0.05초에 한 단의 1/7보다 많이 가면 뛰는 것이고, 아주 조금만 가면 멈춘 것이다
+        expect(Math.max(...moves), room).toBeLessThan(0.14)
+        expect(Math.min(...moves), room).toBeGreaterThan(0.02)
         expect(touched.size, room).toBeGreaterThan(treads.length - 3)
       }
     }
