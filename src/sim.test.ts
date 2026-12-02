@@ -4,7 +4,7 @@ import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
 import { sceneFor } from './roomCat'
 import { route } from './house'
 import { ROOMS, ROOM_IDS } from './rooms'
-import { advance, initCat, whereNow, type Cat } from './sim'
+import { HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
 
 const HOUR = 3600_000
 
@@ -153,12 +153,105 @@ describe('방 화면의 장면', () => {
         expect(scene.pos.y).toBeLessThan(0.95)
         expect(scene.pos.size).toBeGreaterThan(0.02)
         if (scene.kind === 'still') expect(scene.gait).toBeNull()
-        else expect(['walk', 'run', 'front', 'back']).toContain(scene.gait)
-        // 달릴 때는 옆모습뿐이다
-        if (scene.kind === 'run') expect(scene.gait).toBe('run')
+        else expect(['walk', 'run', 'front', 'back', 'up', 'down']).toContain(scene.gait)
+        // 달릴 때는 옆모습뿐이다 (높은 자리를 뛰어 오르내릴 때는 빼고)
+        if (scene.kind === 'run' && scene.gait !== 'up' && scene.gait !== 'down') expect(scene.gait).toBe('run')
         expect(scene.kind === 'still').toBe(!cat.walk)
       }
     })
     expect(shown).toBeGreaterThan(1000)
+  })
+})
+
+describe('높은 자리 오르내리기', () => {
+  const t = bahrain(19)
+  const onFloor = (): Cat => ({ ...initCat(t, 4), place: { room: 'r2', x: 0.5, y: 0.86, spot: 'floor' }, act: 'sit', since: t, until: t + 30_000, walk: undefined })
+
+  it('소파로 갈 때는 소파 앞 바닥까지 걸어가서 뛰어오른다', () => {
+    const cat = walkTo(onFloor(), t, { room: 'r2', x: 0.2, y: 0.485, spot: 'sofa' })
+    expect(cat.walk?.on).toEqual({ x: 0.2, y: 0.645 })
+    expect(cat.walk?.off).toBeUndefined()
+    const seen: string[] = []
+    let lastWalk = { x: 0, y: 0 }
+    for (let at = t; at < cat.until; at += 100) {
+      const ph = walkPhase(cat, at)
+      const scene = sceneFor(cat, at, 'r2')!
+      if (seen[seen.length - 1] !== scene.gait) seen.push(scene.gait!)
+      if (ph.phase === 'walk') lastWalk = scene.pos
+    }
+    // 걷다가 마지막에 뛰어오른다. 뛰어오를 때는 뒷모습
+    expect(seen[seen.length - 1]).toBe('up')
+    expect(seen).not.toContain('down')
+    // 걷기는 소파 앞 바닥에서 끝난다 (소파 위까지 걸어가지 않는다)
+    expect(lastWalk.x).toBeCloseTo(0.2, 1)
+    expect(lastWalk.y).toBeCloseTo(0.645, 1)
+    // 뛰는 시간은 정해져 있다
+    expect(walkPhase(cat, cat.until - HOP_MS + 1).phase).toBe('on')
+    expect(walkPhase(cat, cat.until - HOP_MS - 1).phase).toBe('walk')
+    // 도착하면 소파 위에 있다
+    const after = advance(cat, cat.until + 1)
+    expect(after.place.spot).toBe('sofa')
+    expect(sceneFor(after, cat.until + 1, 'r2')!.pos.y).toBeCloseTo(0.485)
+  })
+
+  it('소파에서 떠날 때는 먼저 앞 바닥으로 뛰어내린 뒤 걷는다', () => {
+    const onSofa: Cat = { ...onFloor(), place: { room: 'r2', x: 0.2, y: 0.485, spot: 'sofa' } }
+    const cat = walkTo(onSofa, t, { room: 'r2', x: 0.5, y: 0.7, spot: 'rug' })
+    expect(cat.walk?.off).toEqual({ x: 0.2, y: 0.645 })
+    expect(sceneFor(cat, t + 10, 'r2')!.gait).toBe('down')
+    // 웅크리는 동안에는 아직 소파 위에 있다
+    expect(sceneFor(cat, t + 10, 'r2')!.pos.y).toBeCloseTo(0.485)
+    // 뛰어내린 뒤에는 소파 앞 바닥에서 걷기 시작한다
+    const first = sceneFor(cat, t + HOP_MS + 1, 'r2')!
+    expect(first.gait).not.toBe('down')
+    expect(first.pos.y).toBeCloseTo(0.645, 1)
+    // 집 화면에서는 뛰는 동안 제자리에 있다
+    expect(whereNow(cat, t + 100).hop).toBe(true)
+    expect(whereNow(cat, t + HOP_MS + 500).hop).toBe(false)
+  })
+
+  it('다른 방으로 갈 때도 높은 자리에서는 뛰어내리고, 높은 자리로는 뛰어오른다', () => {
+    const onSofa: Cat = { ...onFloor(), place: { room: 'r2', x: 0.2, y: 0.485, spot: 'sofa' } }
+    const cat = walkTo(onSofa, t, { room: 'r1', x: 0.47, y: 0.575, spot: 'bed' })
+    expect(sceneFor(cat, t + 10, 'r2')!.gait).toBe('down')
+    expect(sceneFor(cat, cat.until - 10, 'r1')!.gait).toBe('up')
+    // 방 화면에서 한 번에 크게 튀지 않는다 (방을 건너는 순간은 빼고)
+    let prev: { room: string; x: number; y: number } | null = null
+    for (let at = t; at < cat.until; at += 50) {
+      const room = whereNow(cat, at).room
+      const pos = sceneFor(cat, at, room)!.pos
+      if (prev && prev.room === room) expect(Math.hypot(pos.x - prev.x, ((pos.y - prev.y) * 16) / 9), `at ${at - t}ms in ${room}`).toBeLessThan(0.06)
+      prev = { room, x: pos.x, y: pos.y }
+    }
+  })
+
+  it('바닥에서 바닥으로 갈 때는 뛰지 않는다', () => {
+    const cat = walkTo(onFloor(), t, { room: 'r2', x: 0.5, y: 0.7, spot: 'rug' })
+    expect(cat.walk?.off).toBeUndefined()
+    expect(cat.walk?.on).toBeUndefined()
+  })
+})
+
+describe('움직임이 이어진다', () => {
+  it('혼자 지내는 동안 방 화면에서 순간이동하지 않는다', () => {
+    // 여러 날을 저녁 시간(가장 활발할 때)에 0.05초 간격으로 따라가 본다
+    const worst: string[] = []
+    for (let seed = 1; seed <= 6; seed++) {
+      let cat = initCat(bahrain(18), seed)
+      let prev: { room: string; x: number; y: number } | null = null
+      for (let at = bahrain(18); at < bahrain(18) + 40 * 60_000; at += 50) {
+        cat = advance(cat, at)
+        const room = whereNow(cat, at).room
+        const pos = sceneFor(cat, at, room)!.pos
+        // 높은 자리를 뛰어 오르내리는 순간은 빠르게 움직이는 것이 맞으므로 뺀다
+        const hopping = !!cat.walk && walkPhase(cat, at).phase !== 'walk'
+        if (prev && prev.room === room && !hopping) {
+          const d = Math.hypot(pos.x - prev.x, ((pos.y - prev.y) * 16) / 9)
+          if (d > 0.06) worst.push(`seed ${seed} ${room} ${cat.act} ${d.toFixed(2)} (${prev.x.toFixed(2)},${prev.y.toFixed(2)})>(${pos.x.toFixed(2)},${pos.y.toFixed(2)})`)
+        }
+        prev = { room, x: pos.x, y: pos.y }
+      }
+    }
+    expect(worst.slice(0, 8)).toEqual([])
   })
 })

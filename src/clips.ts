@@ -42,8 +42,10 @@ export const RUN_CLIP = gaitJson.run.clip
 /** 걸음의 종류: walk 옆모습 걷기, run 옆모습 달리기, front 앞모습으로 걸어오기, back 뒷모습으로 걸어가기.
  *  perSec: 자연스러운 속도. 1초에 몸 폭(along w)이나 몸 높이(along h)의 몇 배를 화면에서 가는지.
  *  이보다 빨리 옮기면 발이 바닥에서 미끄러져 보이므로, 옮기는 속도에 맞춰 클립의 빠르기를 조절한다 */
-export type Gait = 'walk' | 'run' | 'front' | 'back'
-export const GAIT = gaitJson as Record<Gait, { clip: string; cycle: number; along: 'w' | 'h'; perSec: number }>
+export type Gait = 'walk' | 'run' | 'front' | 'back' | 'up' | 'down'
+/** up: 뒷모습으로 뛰어오르기, down: 앞모습으로 뛰어내리기 (반복하지 않고 한 번 튼다).
+ *  move: 그 클립의 어느 구간(0 ~ 1)에서 발이 땅을 떠나 있는지. 그 사이에 자리를 옮긴다 */
+export const GAIT = gaitJson as Record<Gait, { clip: string; cycle: number; along: 'w' | 'h'; perSec: number; move?: [number, number] }>
 
 const FLOORISH: Surface[] = ['floor', 'soft']
 const FLOOR: Surface[] = ['floor']

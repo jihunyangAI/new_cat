@@ -49,6 +49,13 @@ GAITS = {
 }
 SEAM = 2  # 이음매에서 겹쳐 섞는 프레임 수
 
+# 뛰어오르기(뒷모습)와 뛰어내리기(앞모습): 반복하지 않고 한 번 튼다.
+# 이름: 원본, 쓸 구간(시작, 끝 프레임), 발이 땅을 떠나는 프레임과 다시 닿는 프레임 (그 사이에 자리를 옮긴다)
+HOPS = {
+    'up': dict(new='hop-up', start=36, end=84, off=47, land=72),
+    'down': dict(new='hop-down', start=20, end=80, off=42, land=60),
+}
+
 
 def read_frames(path: Path) -> np.ndarray:
     cmd = ['ffmpeg', '-loglevel', 'error', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
@@ -201,6 +208,34 @@ for name, g in GAITS.items():
         'bodyW': round(body_px / cw, 4),
     }
     print(name, 'cycle', gait[name], 'union', union, 'clip KB', (clips / f'{out_id}.mp4').stat().st_size // 1024, 'sprite', sprites[name])
+
+for name, g in HOPS.items():
+    src = open_leg_gaps(read_frames(packed / f"{g['new']}.mp4"))
+    seg = src[g['start']:g['end']]
+    out_id = f'hop-{name}'
+    write_clip(clips / f'{out_id}.mp4', seg)
+    alpha = seg[:, H:, :, 0].astype(np.float32) / 255
+    solid = alpha.max(axis=0) > 0.5
+    xs = np.where(solid.any(axis=0))[0]
+    ys = np.where(solid.any(axis=1))[0]
+    union = [int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1]
+    # 서 있는 첫 장면으로 크기와 발 높이를 정한다 (걷는 모습과 같은 크기가 되게)
+    first = np.where((alpha[0] > 0.5).any(axis=1))[0]
+    cols = np.where((alpha[0] > 0.5).any(axis=0))[0]
+    tall = float(first[-1] - first[0] + 1)
+    n = len(seg)
+    meta[out_id] = dict(w=W, h=H, fps=float(FPS), pose=f'hop-{name}', loopIoU=0.0, frames=n, duration=round(n / FPS, 3),
+                        centerX=round((cols[0] + cols[-1] + 1) / 2 / W, 4), footY=round((first[-1] + 1) / H, 4),
+                        catArea=int(meta['a068-walk']['catArea'] * (tall / SIDE_HEIGHT) ** 2), union=union, box=union)
+    gait[name] = {
+        'clip': out_id,
+        'cycle': round(n / FPS, 3),
+        'along': 'h',
+        'perSec': 0,
+        # 클립의 어느 구간(0 ~ 1)에서 자리를 옮기는지: 발이 땅을 떠날 때부터 다시 닿을 때까지
+        'move': [round((g['off'] - g['start']) / n, 3), round((g['land'] - g['start']) / n, 3)],
+    }
+    print(name, gait[name], 'union', union, 'clip KB', (clips / f'{out_id}.mp4').stat().st_size // 1024)
 
 json.dump(meta, open(root / 'src/data/clipMeta.json', 'w'), indent=1)
 json.dump(sprites, open(root / 'src/data/houseSprites.json', 'w'), indent=1)

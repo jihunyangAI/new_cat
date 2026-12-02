@@ -87,7 +87,8 @@ export function createHouseCat(parent: HTMLElement) {
   /** 매 프레임 부른다. ts: 화면 시각 (ms), side: 집 그림 한 변 (px) */
   function draw(w: Where, ts: number, side: number) {
     // 계단은 화면 안쪽으로 올라간다: 오를 때는 뒷모습, 내려올 때는 앞모습
-    const id: SpriteId = w.act === 'walk' && w.climb !== 0 ? (w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
+    // 높은 자리를 오르내리는 동안에는 제자리에 앉은 모습 (작은 그림에는 뛰는 모습이 없다)
+    const id: SpriteId = w.hop ? 'sit' : w.act === 'walk' && w.climb !== 0 ? (w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
     const info = SPRITES[id]
     if (cur !== id) {
       cur = id

@@ -42,6 +42,10 @@ export interface Cat {
     /** 도착해서 할 일과 그 길이 (ms) */
     then: StillAct
     thenFor: number
+    /** 높은 자리에서 출발하면: 먼저 뛰어내릴 바닥 지점 (방 그림 안의 위치) */
+    off?: { x: number; y: number }
+    /** 높은 자리로 가면: 그 앞까지 걸어가서 뛰어오를 바닥 지점 */
+    on?: { x: number; y: number }
   }
   /** since 시각의 상태 값 */
   needs: Needs
@@ -69,6 +73,8 @@ export const SPEED = { walk: 0.022, run: 0.09 }
 const ROOM_SPEED = { walk: 0.085, run: 0.45 }
 
 const SEC = 1000
+/** 뛰어오르거나 뛰어내리는 데 걸리는 시간 (웅크리기부터 내려서기까지) */
+export const HOP_MS = 1500
 const MIN = 60 * SEC
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
@@ -267,6 +273,10 @@ function pickDest(from: Place, room: RoomId, e: number, slot: LightSlot, rng: Rn
 /** 지금 서 있는 곳 (걷는 중이면 길 위의 그 자리) */
 function herePlace(cat: Cat, now: number): Place {
   if (!cat.walk) return cat.place
+  // 뛰어내리기 전이면 아직 그 자리에, 뛰어오르는 중이면 이미 도착한 것으로 본다
+  const ph = walkPhase(cat, now).phase
+  if (ph === 'off') return cat.place
+  if (ph === 'on') return cat.walk.dest
   const w = whereNow(cat, now)
   return { room: w.room, x: Math.min(0.94, Math.max(0.06, toRoomX(w.room, w.u))), y: toRoomY(w.room, w.v) }
 }
@@ -282,24 +292,47 @@ function doing(base: Cat, act: StillAct, ms: number): Cat {
 }
 
 /** base의 자리에서 dest로 가서 then을 한다 */
+/** 그 자리가 높은 자리면 그 앞의 바닥 지점 */
+function baseOf(p: Place): { x: number; y: number } | undefined {
+  const b = ROOMS[p.room].spots.find((s) => s.id === p.spot)?.base
+  return b ? { x: b[0], y: b[1] } : undefined
+}
+
 function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
   const pts = route(base.place, dest)
   const len = pathLength(pts)
   const sameRoom = dest.room === base.place.room
   if (sameRoom ? roomDistance(base.place, dest) < 0.03 : len < 0.004) return doing({ ...base, place: dest }, then, thenFor)
+  // 높은 자리(침대, 소파, 창턱)는 걸어서 오르내리지 않는다: 그 앞 바닥까지 걸어가서 뛰어오르고, 내려올 때는 먼저 뛰어내린다
+  const off = baseOf(base.place)
+  const on = baseOf(dest)
   let secs = len / (run ? SPEED.run : SPEED.walk)
   // 같은 방 안에서는 방 화면에 보이는 거리로 걷는 시간을 정한다.
   // (집 그림에서는 방 하나가 작아서, 그 거리로 계산하면 방 화면에서 미끄러지듯 순식간에 옮겨 간다)
   if (sameRoom) {
-    const size = (placeSize(base.place) + placeSize(dest)) / 2
-    secs = Math.max(1.6, walkDistance(base.place, dest) / ((run ? ROOM_SPEED.run : ROOM_SPEED.walk) * (size / 0.2)))
+    const a = off ?? base.place
+    const b = on ?? dest
+    const size = ((off ? sizeAtY(off.y) : placeSize(base.place)) + (on ? sizeAtY(on.y) : placeSize(dest))) / 2
+    secs = Math.max(1.6, walkDistance(a, b) / ((run ? ROOM_SPEED.run : ROOM_SPEED.walk) * (size / 0.2)))
   }
   return {
     ...base,
     act: run ? 'run' : 'walk',
-    until: base.since + secs * SEC,
-    walk: { pts, len, dest, then, thenFor },
+    until: base.since + secs * SEC + (off ? HOP_MS : 0) + (on ? HOP_MS : 0),
+    walk: { pts, len, dest, then, thenFor, off, on },
   }
+}
+
+/** 걷는 중의 단계: off 뛰어내리는 중, walk 걷는 중, on 뛰어오르는 중. f: 그 단계의 진행 (0 ~ 1), ms: 걷기 단계의 시작부터 지난 시간과 전체 길이 */
+export function walkPhase(cat: Cat, now: number): { phase: 'off' | 'walk' | 'on'; f: number; ms: number; total: number } {
+  const offMs = cat.walk?.off ? HOP_MS : 0
+  const onMs = cat.walk?.on ? HOP_MS : 0
+  const total = Math.max(1, cat.until - cat.since - offMs - onMs)
+  const t = now - cat.since
+  if (t < offMs) return { phase: 'off', f: Math.max(0, t / offMs), ms: 0, total }
+  if (onMs && now > cat.until - onMs) return { phase: 'on', f: Math.min(1, (now - (cat.until - onMs)) / onMs), ms: total, total }
+  const ms = Math.min(total, Math.max(0, t - offMs))
+  return { phase: 'walk', f: ms / total, ms, total }
 }
 
 /** 행동 하나가 끝난 시각 t에 다음 행동을 정한다 */
@@ -453,18 +486,20 @@ export interface Where {
   climb: -1 | 0 | 1
   /** 지금 지나는 계단 (계단이 아니면 null) */
   stair: StairKey | null
+  /** 높은 자리로 뛰어오르거나 뛰어내리는 중 */
+  hop: boolean
 }
 
 /** 지금 이 순간 어디에 있는지 (걷는 중이면 길 위의 한 점) */
 export function whereNow(cat: Cat, now: number): Where {
   if (cat.walk) {
-    const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
-    const d = cat.walk.len * f
-    const p = along(cat.walk.pts, d)
-    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair }
+    // 뛰어내리고 뛰어오르는 동안에는 길의 처음과 끝에 머문다
+    const ph = walkPhase(cat, now)
+    const p = along(cat.walk.pts, cat.walk.len * ph.f * (ph.phase === 'walk' ? 1 : 0) + (ph.phase === 'on' ? cat.walk.len : 0))
+    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, hop: ph.phase !== 'walk' }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
-  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null }
+  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, hop: false }
 }
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----

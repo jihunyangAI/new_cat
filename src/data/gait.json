@@ -22,5 +22,25 @@
   "cycle": 1.417,
   "along": "h",
   "perSec": 0.255
+ },
+ "up": {
+  "clip": "hop-up",
+  "cycle": 2.0,
+  "along": "h",
+  "perSec": 0,
+  "move": [
+   0.229,
+   0.75
+  ]
+ },
+ "down": {
+  "clip": "hop-down",
+  "cycle": 2.5,
+  "along": "h",
+  "perSec": 0,
+  "move": [
+   0.367,
+   0.667
+  ]
  }
 }
