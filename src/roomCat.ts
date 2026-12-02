@@ -5,7 +5,8 @@
 
 import { CLIP_META, GAIT, clipUrl, pickClip, type Gait } from './clips'
 import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkDistance, walkLegs, type Heading } from './house'
-import { AlphaRenderer, type Layer, type Rect } from './renderer'
+import { AlphaRenderer, type Layer, type Rect, type RoomRenderer } from './renderer'
+import { Canvas2DRenderer } from './renderer2d'
 import { ROOMS, type RoomId, type StairPt, type Surface } from './rooms'
 import type { Cat, StillAct, Toy } from './sim'
 import { HOP_MS, walkPhase, whereNow } from './sim'
@@ -27,6 +28,8 @@ export interface Pos {
   x: number
   y: number
   size: number
+  /** 몸의 기울기 (라디안, 시계 방향). 옆으로 난 계단에서만 */
+  tilt?: number
 }
 
 /** 지금 그려야 할 장면 */
@@ -52,6 +55,8 @@ interface Playing {
   video: HTMLVideoElement
   pos: Pos
   flip: boolean
+  /** 지금 기울어진 만큼 (pos.tilt를 부드럽게 따라간다) */
+  tilt: number
   /** 화면에 나오기 시작한 시각 (ms). 아직 준비 중이면 0 */
   started: number
   /** 재생을 시작하려 한 시각 (ms) */
@@ -140,6 +145,9 @@ function stairCost(p: StairPt, q: StairPt): number {
   return (walkDistance(p, q) / (0.425 * ((p.size + q.size) / 2))) * 0.65 * 2
 }
 
+/** 옆으로 난 계단에서의 몸 기울기 (라디안) */
+const STAIR_TILT = 0.5
+
 /** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳. up: 올라가는 중. smooth: 뛰는 중이라 단마다 멈추지 않는다 */
 function alongStairs(pts: StairPt[], t: number, up: boolean, smooth: boolean): Pos & { dir: Heading; left: boolean } {
   const costs = pts.slice(1).map((q, i) => stairCost(pts[i], q))
@@ -150,7 +158,9 @@ function alongStairs(pts: StairPt[], t: number, up: boolean, smooth: boolean): P
   const q = pts[i + 1]
   const f = Math.min(1, d / costs[i])
   const pos = mix(p, q, q.step && !smooth ? stepEase(f) : f)
-  return { ...pos, dir: q.side ? 'side' : up ? 'back' : 'front', left: up ? q.x < p.x : q.x > p.x }
+  // 옆으로 난 계단에서는 머리가 오르막 쪽으로 들리게 몸을 기울인다
+  const tilt = q.step && q.side ? (q.x < p.x ? STAIR_TILT : -STAIR_TILT) : 0
+  return { ...pos, tilt, dir: q.side ? 'side' : up ? 'back' : 'front', left: up ? q.x < p.x : q.x > p.x }
 }
 
 /** 계단이 있는 방에서 앞뒤로 걸을 때: 발을 디딤판 높이에 맞춘다 (계단참의 벤치로 갈 때 등) */
@@ -221,11 +231,11 @@ function placePos(room: RoomId, x: number, y: number, spotId?: string): Pos {
 }
 
 export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElement) {
-  let renderer: AlphaRenderer | null = null
+  let renderer: RoomRenderer | null = null
   try {
     renderer = new AlphaRenderer(canvas)
   } catch {
-    // WebGL을 못 쓰는 브라우저: 방 화면에 진주가 안 보인다 (집 화면에는 보인다)
+    // WebGL을 못 쓴다: 아래에서 rebuild()가 2D 캔버스로 바꾼다
   }
   // 영상은 다섯 개만 연다: 걷기 전용 하나와 돌려쓰는 넷.
   // (동작마다 하나씩 열어 두면 아홉 개가 되는데, 영상 하나하나가 그래픽 메모리와 해독기를 차지해서
@@ -277,7 +287,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     } else {
       video = freeVideo()
     }
-    pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0, asked: performance.now() }
+    pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, tilt: scene.pos.tilt ?? 0, started: 0, asked: performance.now() }
     renderer?.invalidate(video)
     setClip(video, clip)
     const hop = !!scene.gait && !!GAIT[scene.gait].move
@@ -352,6 +362,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     return { x: p.pos.x * imgW - cx * w, y: p.pos.y * imgH - m.footY * h, w, h }
   }
 
+  const footOf = (p: Playing) => ({ x: p.pos.x * imgW, y: p.pos.y * imgH })
+
   /** 걷는 동안: 화면에서 실제로 옮겨 가는 속도에 맞춰 걸음의 빠르기를 조절한다.
    *  걸음보다 빨리 옮기면 발이 바닥에서 미끄러지고, 느리게 옮기면 제자리걸음으로 보인다 */
   let strideFrom: Pos | null = null
@@ -418,8 +430,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
 
   // 브라우저가 그래픽 자원을 거둬 가는 일이 있다 (그래픽 메모리 부족, 그래픽 드라이버 재시작).
   // 자원을 잃은 캔버스는 하얀 판으로 보여서 방 그림을 덮는다. 잃는 즉시 감추고, 새 캔버스를 만들어 다시 그린다.
-  // 새로 만들지 못하면 간격을 늘려 가며 계속 시도한다. 그동안에도 방 그림과 집 화면은 그대로 보인다.
-  let retryMs = 1000
+  // 새로 만들 수 없거나 거듭 잃으면 WebGL 없이 2D 캔버스로 그린다 (그때도 진주는 보여야 한다).
+  let losses = 0
   let retryTimer = 0
 
   function lose() {
@@ -434,25 +446,37 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       shown = false
       onClip(null, 'still', null)
     }
-    if (!retryTimer) retryTimer = window.setTimeout(rebuild, retryMs)
+    losses++
+    if (!retryTimer) retryTimer = window.setTimeout(rebuild, 300)
   }
 
   function rebuild() {
     retryTimer = 0
-    const next = document.createElement('canvas')
-    next.className = canvas.className
-    try {
-      const r = new AlphaRenderer(next)
-      r.resize(imgW, imgH)
-      r.setTint(TINT[slotNow])
-      canvas.replaceWith(next)
-      canvas = next
-      watch(next)
-      renderer = r
-    } catch {
-      retryMs = Math.min(5000, retryMs * 2)
-      retryTimer = window.setTimeout(rebuild, retryMs)
+    let next = document.createElement('canvas')
+    let r: RoomRenderer | null = null
+    if (losses < 3) {
+      try {
+        r = new AlphaRenderer(next)
+      } catch {
+        // 아래에서 2D 캔버스로 그린다
+      }
     }
+    if (!r) {
+      next = document.createElement('canvas')
+      try {
+        r = new Canvas2DRenderer(next)
+      } catch {
+        retryTimer = window.setTimeout(rebuild, 3000)
+        return
+      }
+    }
+    next.className = canvas.className
+    r.resize(imgW, imgH)
+    r.setTint(TINT[slotNow])
+    canvas.replaceWith(next)
+    canvas = next
+    watch(next)
+    renderer = r
   }
 
   function watch(c: HTMLCanvasElement) {
@@ -461,7 +485,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     })
   }
   watch(canvas)
-  if (!renderer) lose()
+  if (!renderer) rebuild()
 
   /** 매 프레임 부른다. 진주가 이 방에 보이면 그 위치를, 아니면 null을 돌려준다 */
   function draw(cat: Cat, now: number, viewRoom: RoomId, ts: number): Pos | null {
@@ -532,6 +556,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
                 size: p.pos.size + Math.min(maxDs, Math.max(-maxDs, scene.pos.size - p.pos.size)),
               }
             : scene.pos
+          p.tilt += ((scene.pos.tilt ?? 0) - p.tilt) * Math.min(1, dt * 5)
           p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
@@ -590,12 +615,10 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     if (prev) {
       const f = (ts - prev.fadeStart) / FADE_MS
       const opacity = cur ? (f < 0.5 ? 1 : 2 - 2 * f) : 1 - f
-      layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity, flip: prev.p.flip })
+      layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity, flip: prev.p.flip, tilt: prev.p.tilt, pivot: footOf(prev.p) })
     }
-    if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: prev ? Math.min(1, fadeIn * 2) : fadeIn, flip: cur.flip })
+    if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: prev ? Math.min(1, fadeIn * 2) : fadeIn, flip: cur.flip, tilt: cur.tilt, pivot: footOf(cur) })
     renderer.draw(layers)
-    // 한동안 잘 그렸으면 다음에 잃었을 때 다시 빨리 시도한다
-    if (cur && ts - cur.started > 10_000) retryMs = 1000
     catRect = cur && scene ? bodyRect(cur) : null
     if (!cur) {
       canvas.dataset.clip = ''
@@ -621,7 +644,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     /** 확인용: 영상들의 상태 */
     debug() {
       const v = (x: HTMLVideoElement | undefined) => (x ? `${x.dataset.clip} paused=${x.paused} rs=${x.readyState} t=${x.currentTime.toFixed(2)} err=${x.error?.code ?? ''}` : null)
-      return { ok: renderer !== null, cur: cur && [cur.key, v(cur.video)], pending: pending && [pending.key, v(pending.video)], prepared: prepared && [prepared.key, v(prepared.video)], prev: prev && v(prev.p.video) }
+      return { ok: renderer !== null, gl: renderer instanceof AlphaRenderer, cur: cur && [cur.key, v(cur.video)], pending: pending && [pending.key, v(pending.video)], prepared: prepared && [prepared.key, v(prepared.video)], prev: prev && v(prev.p.video) }
     },
     /** 지금 화면에 보이는 진주의 몸 영역 (방 그림 기준 CSS px). 안 보이면 null */
     body(): Rect | null {

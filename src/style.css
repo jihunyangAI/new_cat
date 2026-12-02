@@ -709,3 +709,21 @@ body {
 .room-canvas[hidden] {
   display: none;
 }
+
+.room-front {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+
+/* 집 화면의 계단 난간 (진주 앞) */
+.house-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask: url(/assets/house/stairs-front.webp) 0 0 / 100% 100%;
+  mask: url(/assets/house/stairs-front.webp) 0 0 / 100% 100%;
+}
+
+.house-rail[hidden] {
+  display: none;
+}

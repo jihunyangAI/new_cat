@@ -13,16 +13,34 @@ export interface Layer {
   rect: Rect // CSS px
   opacity: number
   flip: boolean
+  /** 몸의 기울기 (라디안, 시계 방향)와 그 중심 (CSS px). 옆으로 난 계단을 오르내릴 때 쓴다 */
+  tilt: number
+  pivot: { x: number; y: number }
+}
+
+/** 진주를 그리는 방법. WebGL(AlphaRenderer)이 기본이고, 못 쓰면 2D 캔버스(renderer2d.ts) */
+export interface RoomRenderer {
+  lost(): boolean
+  setTint(t: [number, number, number]): void
+  resize(cssW: number, cssH: number): void
+  upload(video: HTMLVideoElement): boolean
+  invalidate(video: HTMLVideoElement): void
+  draw(layers: Layer[]): void
 }
 
 const VS = `
 attribute vec2 aPos;
 uniform vec4 uRect;
+uniform vec2 uView;
+uniform vec2 uPivot;
+uniform vec2 uRot;
 uniform float uFlip;
 varying vec2 vUv;
 void main() {
   vUv = vec2(uFlip > 0.5 ? 1.0 - aPos.x : aPos.x, aPos.y);
-  gl_Position = vec4(uRect.x + aPos.x * uRect.z, uRect.y - aPos.y * uRect.w, 0.0, 1.0);
+  vec2 d = uRect.xy + aPos * uRect.zw - uPivot;
+  vec2 p = uPivot + vec2(d.x * uRot.x - d.y * uRot.y, d.x * uRot.y + d.y * uRot.x);
+  gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
 }`
 
 const FS = `
@@ -62,9 +80,12 @@ interface TexState {
   ready: boolean
 }
 
-export class AlphaRenderer {
+export class AlphaRenderer implements RoomRenderer {
   private gl: WebGLRenderingContext
   private uRect: WebGLUniformLocation
+  private uView: WebGLUniformLocation
+  private uPivot: WebGLUniformLocation
+  private uRot: WebGLUniformLocation
   private uFlip: WebGLUniformLocation
   private uOpacity: WebGLUniformLocation
   private uTint: WebGLUniformLocation
@@ -91,6 +112,9 @@ export class AlphaRenderer {
     gl.enableVertexAttribArray(aPos)
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
     this.uRect = gl.getUniformLocation(prog, 'uRect')!
+    this.uView = gl.getUniformLocation(prog, 'uView')!
+    this.uPivot = gl.getUniformLocation(prog, 'uPivot')!
+    this.uRot = gl.getUniformLocation(prog, 'uRot')!
     this.uFlip = gl.getUniformLocation(prog, 'uFlip')!
     this.uOpacity = gl.getUniformLocation(prog, 'uOpacity')!
     this.uTint = gl.getUniformLocation(prog, 'uTint')!
@@ -174,11 +198,11 @@ export class AlphaRenderer {
       const st = this.textures.get(l.video)
       if (!st?.ready) continue
       gl.bindTexture(gl.TEXTURE_2D, st.tex)
-      const x = (l.rect.x * this.dpr) / W
-      const y = (l.rect.y * this.dpr) / H
-      const w = (l.rect.w * this.dpr) / W
-      const h = (l.rect.h * this.dpr) / H
-      gl.uniform4f(this.uRect, x * 2 - 1, 1 - y * 2, w * 2, h * 2)
+      const k = this.dpr
+      gl.uniform4f(this.uRect, l.rect.x * k, l.rect.y * k, l.rect.w * k, l.rect.h * k)
+      gl.uniform2f(this.uView, W, H)
+      gl.uniform2f(this.uPivot, l.pivot.x * k, l.pivot.y * k)
+      gl.uniform2f(this.uRot, Math.cos(l.tilt), Math.sin(l.tilt))
       gl.uniform1f(this.uFlip, l.flip ? 1 : 0)
       gl.uniform1f(this.uOpacity, Math.min(1, l.opacity))
       gl.uniform1f(this.uHalfPx, 0.5 / Math.max(1, l.video.videoHeight))

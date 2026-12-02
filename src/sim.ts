@@ -536,6 +536,8 @@ export interface Where {
   climb: -1 | 0 | 1
   /** 그 계단의 어디쯤인지 (0 아래 ~ 1 위) */
   stairF: number
+  /** 계단에서 몸의 기울기 (house.ts slopeOf). 0이면 앞뒤 모습으로 다니는 계단 */
+  slope: number
   /** 지금 지나는 계단 (계단이 아니면 null) */
   stair: StairKey | null
   /** 높은 자리로 뛰어오르거나 뛰어내리는 중 */
@@ -559,10 +561,10 @@ export function whereNow(cat: Cat, now: number): Where {
     else if (ph.phase === 'tail' && ends) p = along(pts.slice(-2), pathLength(pts.slice(-2)) * ph.f)
     else p = along(mid, pathLength(mid) * (ph.phase === 'walk' ? ph.f : ph.phase === 'lead' ? 0 : 1))
     const hop = ph.phase === 'off' || ph.phase === 'on'
-    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, hop }
+    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, slope: p.slope, hop }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
-  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, stairF: 0, hop: false }
+  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, stairF: 0, slope: 0, hop: false }
 }
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----

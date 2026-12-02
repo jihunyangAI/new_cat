@@ -17,6 +17,8 @@ export interface Room {
   spots: Spot[]
   /** 방 그림에 그려진 계단 */
   stairs?: RoomStairs
+  /** 계단을 다니는 진주 앞을 가리는 것 (난간). 방 그림에서 이 그림의 불투명한 곳만 오려 진주 위에 그린다 (tools/build_front.py) */
+  rail?: string
   /** 진주 앞을 가리는 물건의 테두리 (욕조 앞벽). 방 그림 안의 점들 (비율). 진주가 그 뒤에 있을 때만 가린다 */
   front?: [number, number][]
 }
@@ -109,10 +111,10 @@ export const ROOMS: Record<RoomId, Room> = {
     spots: [{ id: 'sofa', x: 0.2, y: 0.485, size: 0.11, surface: 'soft', base: [0.2, 0.645] }, { id: 'rug', x: 0.5, y: 0.7, size: 0.165, surface: 'floor' }, { id: 'floor', x: 0.56, y: 0.86, size: 0.231, surface: 'floor' }, { id: 'window', x: 0.55, y: 0.385, size: 0.072, surface: 'window', base: [0.61, 0.45] }],
   },
   r7: {
-    id: 'r7', name: { ko: '계단', en: 'Stairs', ar: 'الدرج' }, row: 2, rect: rect(622, 775, 625, 882),
+    id: 'r7', rail: '/assets/bg/r7-front.webp', name: { ko: '계단', en: 'Stairs', ar: 'الدرج' }, row: 2, rect: rect(622, 775, 625, 882),
     floor: [858 / 1024, 880 / 1024],
     // 바닥 → 첫 계단 앞 → 층계참 (안쪽으로 올라감) → 왼쪽 위 계단 (옆으로 올라가 그림 밖으로)
-    stairs: { key: '2-1', end: 0.855, x: [0.36, 0.95], pts: [{ x: 0.620, y: 0.8600, size: 0.232 }, { x: 0.620, y: 0.7200, size: 0.180 }, { x: 0.620, y: 0.6650, size: 0.168, step: true }, { x: 0.625, y: 0.6220, size: 0.157, step: true }, { x: 0.629, y: 0.5836, size: 0.147, step: true }, { x: 0.633, y: 0.5480, size: 0.138, step: true }, { x: 0.637, y: 0.5170, size: 0.129, step: true }, { x: 0.640, y: 0.4890, size: 0.122, step: true }, { x: 0.643, y: 0.4640, size: 0.116, step: true }, { x: 0.646, y: 0.4427, size: 0.110, step: true }, { x: 0.648, y: 0.4244, size: 0.105, step: true }, { x: 0.650, y: 0.4040, size: 0.100, step: true }, { x: 0.470, y: 0.3980, size: 0.096, side: true }, { x: 0.415, y: 0.3880, size: 0.095, side: true }, { x: 0.378, y: 0.3560, size: 0.095, step: true }, { x: 0.342, y: 0.3240, size: 0.095, step: true }, { x: 0.307, y: 0.2920, size: 0.095, step: true }, { x: 0.274, y: 0.2620, size: 0.095, step: true }, { x: 0.237, y: 0.2300, size: 0.095, step: true }, { x: 0.199, y: 0.1965, size: 0.095, step: true }, { x: 0.160, y: 0.1620, size: 0.095, step: true }, { x: 0.118, y: 0.1250, size: 0.095, step: true }, { x: 0.070, y: 0.0820, size: 0.095, step: true }, { x: 0.026, y: 0.0405, size: 0.095, step: true }, { x: -0.080, y: 0.0000, size: 0.095, step: true }] },
+    stairs: { key: '2-1', end: 0.969, x: [0.36, 0.95], pts: [{ x: 0.620, y: 0.8600, size: 0.232 }, { x: 0.620, y: 0.7200, size: 0.180 }, { x: 0.620, y: 0.6650, size: 0.168, step: true }, { x: 0.625, y: 0.6220, size: 0.157, step: true }, { x: 0.629, y: 0.5836, size: 0.147, step: true }, { x: 0.633, y: 0.5480, size: 0.138, step: true }, { x: 0.637, y: 0.5170, size: 0.129, step: true }, { x: 0.640, y: 0.4890, size: 0.122, step: true }, { x: 0.643, y: 0.4640, size: 0.116, step: true }, { x: 0.646, y: 0.4427, size: 0.110, step: true }, { x: 0.648, y: 0.4244, size: 0.105, step: true }, { x: 0.650, y: 0.4040, size: 0.100, step: true }, { x: 0.470, y: 0.3980, size: 0.096, side: true }, { x: 0.415, y: 0.3880, size: 0.095, side: true }, { x: 0.378, y: 0.3700, size: 0.095, step: true, side: true }, { x: 0.342, y: 0.3380, size: 0.095, step: true, side: true }, { x: 0.307, y: 0.3060, size: 0.095, step: true, side: true }, { x: 0.274, y: 0.2760, size: 0.095, step: true, side: true }, { x: 0.237, y: 0.2440, size: 0.095, step: true, side: true }, { x: 0.199, y: 0.2105, size: 0.095, step: true, side: true }, { x: 0.160, y: 0.1760, size: 0.095, step: true, side: true }, { x: 0.118, y: 0.1390, size: 0.095, step: true, side: true }, { x: 0.070, y: 0.0960, size: 0.095, step: true, side: true }, { x: 0.026, y: 0.0545, size: 0.095, step: true, side: true }, { x: -0.080, y: 0.0140, size: 0.095, step: true, side: true }] },
     spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.404] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
   },
   r4: {

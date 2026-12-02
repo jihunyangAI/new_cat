@@ -64,14 +64,14 @@ type Row = 0 | 1 | 2
 
 /** 계단 길 (아래층 → 위층 순서). 1024 기준 픽셀 측정값 */
 const STAIRS: Record<StairKey, [number, number][]> = {
-  // 1층 계단 방 바닥 → 층계참 → 2층 복도 바닥
-  '2-1': [[717, 872], [735, 765], [690, 715], [640, 650], [690, 586]],
+  // 1층 계단 방 바닥 → 층계참 → 층계참 왼쪽 (난간 뒤) → 윗계단 첫 단 → 그림 왼쪽 위 → (천장 속) → 2층 복도 바닥
+  '2-1': [[717, 872], [735, 757], [690, 753], [671, 728], [632, 676], [634, 604], [640, 586]],
   // 2층 복도 안쪽 계단 → 옥상 바닥
   '1-0': [[726, 586], [726, 500], [726, 470], [726, 296]],
 }
 /** 계단 길에서 벽이나 바닥 속을 지나는 점 (이 점들 사이에서는 진주가 보이지 않는다) */
 const STAIRS_INSIDE: Record<StairKey, number[]> = {
-  '2-1': [],
+  '2-1': [4, 5, 6],
   // 복도 안쪽 계단을 다 올라간 뒤 옥상 바닥으로 나오기까지
   '1-0': [1, 2, 3],
 }
@@ -80,6 +80,8 @@ const STAIR_SLOW: Record<StairKey, number> = { '2-1': 1.4, '1-0': 2.1 }
 
 /** 길 한 구간의 길이 (계단은 STAIR_SLOW만큼 길게 친다) */
 function segLength(p: HousePt, q: HousePt): number {
+  // 천장 속을 지나는 구간은 얼른 지나간다 (집 화면에서 오래 사라져 있지 않게)
+  if (p.stair === '2-1' && q.stair === '2-1' && p.inside && q.inside) return Math.hypot(q.u - p.u, q.v - p.v) * 0.3
   const slow = p.stair && p.stair === q.stair ? STAIR_SLOW[p.stair] : 1
   return Math.hypot(q.u - p.u, q.v - p.v) * slow
 }
@@ -146,8 +148,15 @@ function stairProgress(pts: HousePt[], i: number, k: number, climb: number): num
   return climb < 0 ? f : 1 - f
 }
 
+/** 계단의 한 구간이 옆으로 난 정도: 0이면 화면 안쪽으로 난 계단(앞뒤 모습으로 다닌다),
+ *  0이 아니면 옆으로 난 계단(옆모습으로 다닌다). 값은 몸의 기울기 (라디안, 시계 방향), 평평하면 아주 작은 값 */
+function slopeOf(du: number, dv: number): number {
+  if (Math.abs(du) < Math.abs(dv) * 0.4) return 0
+  return Math.abs(dv) < Math.abs(du) * 0.3 ? 0.001 : du * dv > 0 ? 0.45 : -0.45
+}
+
 /** 길을 따라 d만큼 간 곳. du: 바라보는 쪽 (음수면 왼쪽), hidden: 벽이나 바닥 속을 지나는 중 */
-export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId; hidden: boolean; climb: -1 | 0 | 1; stair: StairKey | null; stairF: number } {
+export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId; hidden: boolean; climb: -1 | 0 | 1; stair: StairKey | null; stairF: number; slope: number } {
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1]
     const q = pts[i]
@@ -159,12 +168,12 @@ export function along(pts: HousePt[], d: number): { u: number; v: number; du: nu
       // 계단 구간이면 올라가는 중(-1)인지 내려가는 중(1)인지
       const stair = p.stair && p.stair === q.stair ? p.stair : null
       const climb = stair ? (q.v < p.v ? -1 : 1) : 0
-      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside, climb, stair, stairF: stair ? stairProgress(pts, i, k, climb) : 0 }
+      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside, climb, stair, stairF: stair ? stairProgress(pts, i, k, climb) : 0, slope: stair ? slopeOf(q.u - p.u, q.v - p.v) : 0 }
     }
     d -= len
   }
   const last = pts[pts.length - 1]
-  return { u: last.u, v: last.v, du: 0, room: last.room, hidden: false, climb: 0, stair: null, stairF: 0 }
+  return { u: last.u, v: last.v, du: 0, room: last.room, hidden: false, climb: 0, stair: null, stairF: 0, slope: 0 }
 }
 
 /** 집 그림 위의 점이 어느 방 칸 안인지.

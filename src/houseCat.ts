@@ -87,9 +87,9 @@ export function createHouseCat(parent: HTMLElement) {
 
   /** 매 프레임 부른다. ts: 화면 시각 (ms), side: 집 그림 한 변 (px) */
   function draw(w: Where, ts: number, side: number) {
-    // 계단은 화면 안쪽으로 올라간다: 오를 때는 뒷모습, 내려올 때는 앞모습
+    // 계단은 화면 안쪽으로 올라간다 (옆으로 난 윗계단은 옆모습으로 간다): 오를 때는 뒷모습, 내려올 때는 앞모습
     // 높은 자리를 오르내리는 동안에는 제자리에 앉은 모습 (작은 그림에는 뛰는 모습이 없다)
-    const id: SpriteId = w.hop ? 'sit' : w.act === 'walk' && w.climb !== 0 ? (w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
+    const id: SpriteId = w.hop ? 'sit' : w.act === 'walk' && w.climb !== 0 && w.slope === 0 ? (w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
     const info = SPRITES[id]
     if (cur !== id) {
       cur = id
@@ -118,13 +118,16 @@ export function createHouseCat(parent: HTMLElement) {
       lastFrameAt = ts
       frame = (frame + 1) % info.frames
     }
-    const width = (BODY[id] * side) / info.bodyW
+    // 1층 계단은 화면 안쪽으로 올라간다: 올라갈수록 작아진다
+    const far = w.stair === '2-1' ? 1 - 0.4 * Math.min(1, w.stairF / 0.45) : 1
+    const width = (BODY[id] * far * side) / info.bodyW
     const height = (width * info.h) / info.w
     body.style.width = `${width}px`
     body.style.height = `${height}px`
     body.style.backgroundSize = `${width * info.frames}px ${height}px`
     body.style.backgroundPosition = `${-frame * width}px 0`
-    body.style.transform = w.left && id !== 'front' && id !== 'back' ? 'scaleX(-1)' : ''
+    body.style.transformOrigin = `${info.centerX * 100}% ${info.footY * 100}%`
+    body.style.transform = (w.slope ? `rotate(${w.slope}rad) ` : '') + (w.left && id !== 'front' && id !== 'back' ? 'scaleX(-1)' : '')
     el.style.transform = `translate(${w.u * side - info.centerX * width}px, ${w.v * side - info.footY * height}px)`
     el.dataset.room = w.room
     const text = ts < saidUntil ? said : (curAct && BUBBLE[curAct]) || ''

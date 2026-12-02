@@ -175,6 +175,11 @@ for (const id of ROOM_IDS) {
   roomButtons.set(id, b)
 }
 const houseCat = createHouseCat(houseView)
+// 집 그림의 계단 난간: 진주가 계단을 다니는 동안 진주 위에 한 번 더 그린다
+const houseRail = el('img', 'house-img house-rail', houseView)
+houseRail.alt = ''
+houseRail.draggable = false
+houseRail.hidden = true
 
 // 아래 줄: 제목, 바레인 시각, 설정
 const bar = el('footer', 'bar', app)
@@ -606,7 +611,10 @@ function tick(ts: number) {
   if (follow && w.room !== viewRoom) showRoom(w.room)
   const pos = roomCat.draw(cat, now, viewRoom, ts)
   // 욕조 앞벽은 진주가 욕조 안에 있을 때만 진주를 가린다 (욕조 앞 바닥을 지날 때는 가리면 안 된다)
-  const behind = !!ROOMS[viewRoom].front && !!pos && pos.y < 0.52
+  // 난간은 진주가 계단을 다닐 때만 가린다
+  const onStair = w.stair === '2-1'
+  if (houseRail.hidden === onStair) houseRail.hidden = !onStair
+  const behind = !!pos && (ROOMS[viewRoom].rail ? onStair : !!ROOMS[viewRoom].front && pos.y < 0.52)
   if (roomFront.hidden === behind) roomFront.hidden = !behind
   maybeMeow(ts, cat.act !== 'sleep', w.room === viewRoom)
   drawBath()
@@ -642,7 +650,14 @@ function drawRoom() {
     }
     setSrc(roomImg, src)
     const front = ROOMS[viewRoom].front
-    if (front) {
+    const rail = ROOMS[viewRoom].rail
+    const mask = rail ? `url(${rail})` : 'none'
+    roomFront.style.maskImage = mask
+    roomFront.style.setProperty('-webkit-mask-image', mask)
+    if (rail) {
+      setSrc(roomFront, src)
+      roomFront.style.clipPath = 'none'
+    } else if (front) {
       setSrc(roomFront, src)
       roomFront.style.clipPath = `polygon(${front.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(', ')})`
     } else {
@@ -672,6 +687,7 @@ function drawClock() {
   if (next !== slot) {
     slot = next
     setSrc(houseImg, `/assets/house/house-${slot}.webp`)
+    setSrc(houseRail, `/assets/house/house-${slot}.webp`)
     document.documentElement.dataset.slot = slot
     roomCat.setSlot(slot)
     if (audioOpen) ambience.set(viewRoom, slot)
