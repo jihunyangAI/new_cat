@@ -47,6 +47,9 @@ const FOCUS_EMPTY = 0.68
 /** 진주가 없는 옥상에서는 시계탑을 보여 준다 */
 const FOCUS_TOWER = 0.26
 let focusY = FOCUS_EMPTY
+/** 손으로 방을 밀어 본 뒤 이때(화면 시각)까지는 진주를 따라가지 않고 그 자리를 보여 준다 */
+let panUntil = 0
+const PAN_HOLD = 8000
 
 /** 방 화면이 진주를 따라다니는가. 집 화면에서 방을 고르면 꺼지고, "진주에게 가기"로 다시 켠다 */
 let follow = true
@@ -157,6 +160,7 @@ const followBtn = el('button', 'follow-btn', roomView)
 followBtn.type = 'button'
 followBtn.addEventListener('click', () => {
   follow = true
+  panUntil = 0
   showRoom(whereNow(cat, gameNow()).room)
 })
 
@@ -295,6 +299,7 @@ sheet.addEventListener('click', (e) => {
 // ---- 그리기 ----
 
 function showRoom(id: RoomId) {
+  if (id !== viewRoom) panUntil = 0
   viewRoom = id
   clipSounds.clear()
   if (audioOpen && slot) ambience.set(viewRoom, slot)
@@ -329,6 +334,7 @@ function showToast(text: string, ms = 2200) {
 
 function setMode(next: Mode) {
   mode = next
+  panUntil = 0
   tool.hidden = true
   tool.dataset.tool = next === 'bath' ? 'sponge' : (next ?? '')
   roomView.dataset.mode = next ?? ''
@@ -510,6 +516,35 @@ function drawShowerSound() {
   if (audioOpen) void shower.setVolume(on ? 0.4 : 0)
 }
 
+/** 진주가 아닌 곳을 누르고 있는 손가락: 떼면 부르기, 위아래로 밀면 방의 안 보이는 곳을 본다 (세로 화면) */
+let drag: { id: number; y: number; focus: number; panning: boolean } | null = null
+
+/** 세로 화면에서 방 그림이 칸보다 커서 잘리는가 */
+function canPan() {
+  return (roomView.clientWidth * 16) / 9 > roomView.clientHeight + 2
+}
+
+function panTo(y: number) {
+  const imgH = (roomView.clientWidth * 16) / 9
+  const half = roomView.clientHeight / 2 / imgH
+  focusY = Math.min(1 - half, Math.max(half, y))
+  placeRoom()
+}
+
+/** 바닥을 누르면 진주를 그리로 부른다 */
+function callTo(e: PointerEvent) {
+  const p = boardPoint(e)
+  if (p.fy < 0.58) return
+  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.8, Math.max(0.2, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
+  cat = r.cat
+  if (r.reply === 'woke') woke()
+  ping.style.left = `${p.x}px`
+  ping.style.top = `${p.y}px`
+  ping.classList.remove('is-on')
+  void ping.offsetWidth
+  ping.classList.add('is-on')
+}
+
 roomView.addEventListener('pointerdown', (e) => {
   if (e.target instanceof HTMLButtonElement) return
   toyMenu.hidden = true
@@ -520,20 +555,27 @@ roomView.addEventListener('pointerdown', (e) => {
   if (mode === 'bath') return wash(e)
   const p = boardPoint(e)
   if (roomCat.hit(p.x, p.y)) return stroke()
-  if (mode === 'brush') return
-  // 바닥을 누르면 진주를 그리로 부른다
-  if (p.fy < 0.58) return
-  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.8, Math.max(0.2, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
-  cat = r.cat
-  if (r.reply === 'woke') woke()
-  ping.style.left = `${p.x}px`
-  ping.style.top = `${p.y}px`
-  ping.classList.remove('is-on')
-  void ping.offsetWidth
-  ping.classList.add('is-on')
+  if (mode === 'brush' || drag) return
+  // 지금 보이는 자리에서 밀기 시작한다 (그림 끝에서는 focusY가 끝을 넘어 있을 수 있다)
+  const imgH = (roomView.clientWidth * 16) / 9
+  const half = roomView.clientHeight / 2 / imgH
+  drag = { id: e.pointerId, y: e.clientY, focus: Math.min(1 - half, Math.max(half, focusY)), panning: false }
 })
 roomView.addEventListener('pointermove', (e) => {
   moveTool(e)
+  if (drag) {
+    if (e.pointerId !== drag.id) return
+    const dy = e.clientY - drag.y
+    if (!drag.panning && canPan() && Math.abs(dy) > 8) {
+      drag.panning = true
+      roomView.setPointerCapture(e.pointerId)
+    }
+    if (drag.panning) {
+      panUntil = Infinity
+      panTo(drag.focus - dy / ((roomView.clientWidth * 16) / 9))
+      return
+    }
+  }
   if (!pressed || isToy(mode)) return
   if (mode === 'bath') return wash(e)
   const p = boardPoint(e)
@@ -542,6 +584,12 @@ roomView.addEventListener('pointermove', (e) => {
 for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) {
   roomView.addEventListener(type, (e) => {
     pressed = false
+    if (drag?.id === e.pointerId) {
+      const d = drag
+      drag = null
+      if (d.panning) panUntil = performance.now() + PAN_HOLD
+      else if (type === 'pointerup' && Math.abs(e.clientY - d.y) < 12) callTo(e)
+    }
     drawShowerSound()
     // 손가락을 떼면 도구를 숨긴다 (마우스는 방 화면을 벗어날 때만)
     if (e.pointerType !== 'mouse' || type === 'pointerleave') tool.hidden = true
@@ -646,7 +694,7 @@ function tick(ts: number) {
     }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : viewRoom === 'r9' ? FOCUS_TOWER : FOCUS_EMPTY
-  if (Math.abs(want - focusY) > 0.002) {
+  if (ts > panUntil && Math.abs(want - focusY) > 0.002) {
     focusY += (want - focusY) * 0.06
     placeRoom()
   }
