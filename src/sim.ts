@@ -3,7 +3,7 @@
 // 진주는 상태 값 4개(배부름, 기운, 즐거움, 깨끗함)와 바레인 시각에 따라 스스로 행동을 고른다.
 // 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
-import { along, pathLength, route, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
+import { along, pathLength, roomDistance, route, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
 import { ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
@@ -61,6 +61,9 @@ export interface Cat {
 
 /** 속도: 집 그림 한 변을 1로 본 거리 / 초 */
 export const SPEED = { walk: 0.06, run: 0.16 }
+
+/** 방 화면에서의 속도: 방 그림 폭을 1로 본 거리 / 초 */
+const ROOM_SPEED = { walk: 0.2, run: 0.5 }
 
 const SEC = 1000
 const MIN = 60 * SEC
@@ -236,7 +239,9 @@ function otherRoom(from: RoomId, rng: Rng): RoomId {
 /** 다음에 갈 곳 고르기: 졸리면 푹신한 자리를 더 좋아한다 */
 function pickDest(from: Place, room: RoomId, e: number, slot: LightSlot, rng: Rng): Place {
   const sleepy = 1 - e
-  const spots: (Spot | null)[] = ROOMS[room].spots.filter((s) => !s.special && (room !== from.room || s.id !== from.spot))
+  // 같은 방이면 한두 걸음 거리의 자리는 뺀다 (걷는 시늉만 하고 끝나서 어색하다)
+  const far = (p: { x: number; y: number }) => room !== from.room || roomDistance(from, p) > 0.28
+  const spots: (Spot | null)[] = ROOMS[room].spots.filter((s) => !s.special && (room !== from.room || s.id !== from.spot) && far(s))
   // null = 바닥 아무 곳
   spots.push(null)
   const choice = pickWeighted(rng, spots, (s) => {
@@ -245,7 +250,10 @@ function pickDest(from: Place, room: RoomId, e: number, slot: LightSlot, rng: Rn
     if (s.surface === 'window') return slot === 'late' ? 0.3 : 1.2
     return 1
   })
-  return choice ? spotPlace(room, choice) : floorPlace(room, rng)
+  if (choice) return spotPlace(room, choice)
+  let place = floorPlace(room, rng)
+  for (let i = 0; i < 6 && !far(place); i++) place = floorPlace(room, rng)
+  return place
 }
 
 /** 지금 서 있는 곳 (걷는 중이면 길 위의 그 자리) */
@@ -269,13 +277,16 @@ function doing(base: Cat, act: StillAct, ms: number): Cat {
 function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
   const pts = route(base.place, dest)
   const len = pathLength(pts)
-  if (len < 0.004) return doing({ ...base, place: dest }, then, thenFor)
-  // 같은 방 안에서는 느긋하게 걷는다 (방 화면에서는 같은 거리가 훨씬 길게 보인다)
-  const speed = run ? SPEED.run : SPEED.walk * (dest.room === base.place.room ? 0.6 : 1)
+  const sameRoom = dest.room === base.place.room
+  if (sameRoom ? roomDistance(base.place, dest) < 0.03 : len < 0.004) return doing({ ...base, place: dest }, then, thenFor)
+  let secs = len / (run ? SPEED.run : SPEED.walk)
+  // 같은 방 안에서는 방 화면에 보이는 거리로 걷는 시간을 정한다.
+  // (집 그림에서는 방 하나가 작아서, 그 거리로 계산하면 방 화면에서 미끄러지듯 순식간에 옮겨 간다)
+  if (sameRoom) secs = Math.max(1.4, roomDistance(base.place, dest) / (run ? ROOM_SPEED.run : ROOM_SPEED.walk))
   return {
     ...base,
     act: run ? 'run' : 'walk',
-    until: base.since + (len / speed) * SEC,
+    until: base.since + secs * SEC,
     walk: { pts, len, dest, then, thenFor },
   }
 }

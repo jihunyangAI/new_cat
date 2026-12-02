@@ -119,11 +119,26 @@ export function along(pts: HousePt[], d: number): { u: number; v: number; du: nu
   return { u: last.u, v: last.v, du: 0, room: last.room }
 }
 
-/** 집 그림 위의 점이 어느 방 칸 안인지. 벽이나 계단 위면 fallback */
+/** 집 그림 위의 점이 어느 방 칸 안인지.
+ *  방과 방 사이의 벽 위에서는 같은 층의 가장 가까운 방으로 본다 (벽 한가운데에서 딱 한 번 바뀐다).
+ *  어느 층의 높이도 아니면 (계단 중간) fallback */
 export function roomAt(u: number, v: number, fallback: RoomId): RoomId {
+  let best: RoomId | null = null
+  let bestGap = Infinity
   for (const id of ROOM_IDS) {
     const R = ROOMS[id]
-    if (u >= R.rect.x && u <= R.rect.x + R.rect.w && v >= R.rect.y && v <= R.floor[1] + 0.01) return id
+    if (v < R.rect.y || v > R.floor[1] + 0.01) continue
+    const gap = Math.max(R.rect.x - u, u - (R.rect.x + R.rect.w), 0)
+    if (gap < bestGap) {
+      bestGap = gap
+      best = id
+    }
   }
-  return fallback
+  // 벽 두께보다 멀리 떨어져 있으면 집 밖이나 계단 통로다
+  return best !== null && bestGap < 0.03 ? best : fallback
+}
+
+/** 방 화면에서 두 점 사이의 거리 (방 그림 폭을 1로 본 길이). 그림은 세로 9:16 */
+export function roomDistance(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.hypot(b.x - a.x, ((b.y - a.y) * 16) / 9)
 }

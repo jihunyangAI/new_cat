@@ -56,9 +56,6 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
     { id: 'a006-loaf', w: 5 },
     { id: 'a072-tail-thump', w: 1.5 },
     { id: 'a095-majlis-guest', w: 3, rooms: ['r5'] },
-    // 작은 버릇: 하품, 느린 눈 깜빡임
-    { id: 'a001-yawn', w: 1 },
-    { id: 'a059-slow-blink', w: 1 },
   ],
   groom: [
     { id: 'a004-face-wash', w: 3 },
@@ -123,9 +120,7 @@ export const AMBIENT: Record<StillAct, ClipUse[]> = {
   treat: [{ id: 'a032-churu', w: 1 }],
   // 목욕: 뚱한 얼굴로 참는다
   bath: [
-    { id: 'a070-sulk', w: 4 },
-    { id: 'a072-tail-thump', w: 2 },
-    { id: 'a012-stare', w: 1 },
+    { id: 'a070-sulk', w: 1 },
   ],
   shake: [{ id: 'a010-shake', w: 1 }],
   // 장난감 놀이는 TOY_CLIPS에서 고른다 (장난감이 정해지지 않았을 때만 이것을 쓴다)
@@ -166,7 +161,10 @@ export function clipsFor(act: StillAct, room: RoomId, surface: Surface): ClipUse
 export function pickClip(act: StillAct, room: RoomId, surface: Surface, last: string, rng: Rng, toy?: Toy): ClipUse {
   const fit = act === 'toy' && toy ? TOY_CLIPS[toy] : clipsFor(act, room, surface)
   const fresh = fit.filter((c) => c.id !== last)
-  return pickWeighted(rng, fresh.length ? fresh : fit, (c) => c.w)
+  // 방금 클립과 같은 자세면 끊김 없이 이어지므로 훨씬 자주 고른다.
+  // 자세가 다른 클립으로 넘어가면 몸이 겹쳐 바뀌어서 어색하다
+  const pose = CLIP_META[last]?.pose
+  return pickWeighted(rng, fresh.length ? fresh : fit, (c) => c.w * (pose && CLIP_META[c.id]?.pose === pose ? 6 : 1))
 }
 
 /** 목록에 있는 모든 클립 (테스트용) */

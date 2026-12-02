@@ -20,7 +20,9 @@ const TINT: Record<LightSlot, [number, number, number]> = {
   late: [0.42, 0.45, 0.58],
 }
 
-const FADE_MS = 450
+const FADE_MS = 300
+/** 다른 방으로 떠날 때와 도착할 때, 자리와 걷는 길 사이를 잇는 시간 */
+const BLEND_MS = 900
 
 /** 방 배경 그림 안의 위치와 크기 (비율) */
 export interface Pos {
@@ -86,11 +88,21 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
       const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
       const a = placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot)
       const b = placePos(dest.room, dest.x, dest.y, dest.spot)
-      pos = { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), size: lerp(a.size, b.size, f) }
+      // 천천히 출발해서 천천히 멈춘다
+      pos = mix(a, b, ease(f))
     } else {
       // 방을 지나가는 중: 집 화면의 위치를 이 방의 바닥으로 옮긴다
       const y = toRoomY(viewRoom, w.v)
       pos = { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y, size: sizeAtY(y) }
+      // 떠나는 방에서는 있던 자리에서, 도착한 방에서는 갈 자리로 부드럽게 잇는다.
+      // (집 그림에서는 침대 위나 창가가 바닥 띠에 눌려 있어서, 그대로 쓰면 자리와 바닥 사이를 순간이동한다)
+      const sinceStart = now - cat.since
+      const toEnd = cat.until - now
+      if (viewRoom === cat.place.room && sinceStart < BLEND_MS) {
+        pos = mix(placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot), pos, ease(sinceStart / BLEND_MS))
+      } else if (viewRoom === dest.room && toEnd < BLEND_MS) {
+        pos = mix(pos, placePos(dest.room, dest.x, dest.y, dest.spot), ease(1 - toEnd / BLEND_MS))
+      }
     }
     const kind = cat.act === 'run' ? 'run' : 'walk'
     return { key: `${kind}:${cat.since}`, kind, act: null, surface: 'floor', pos, flip: w.left }
@@ -109,6 +121,16 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
   }
 }
 
+function mix(a: Pos, b: Pos, f: number): Pos {
+  return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), size: lerp(a.size, b.size, f) }
+}
+
+/** 천천히 출발해서 천천히 멈춘다 */
+function ease(f: number): number {
+  const t = Math.min(1, Math.max(0, f))
+  return t * t * (3 - 2 * t)
+}
+
 function placePos(room: RoomId, x: number, y: number, spotId?: string): Pos {
   const spot = ROOMS[room].spots.find((s) => s.id === spotId)
   return { x, y, size: spot?.size ?? sizeAtY(y) }
@@ -122,6 +144,17 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     // WebGL을 못 쓰는 브라우저: 방 화면에 진주가 안 보인다 (집 화면에는 보인다)
   }
   const videos = [makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder)]
+  // 걷기와 달리기 영상은 늘 준비해 둔다. 움직이기 시작하는 순간 바로 나와야 미끄러져 보이지 않는다
+  const moveVideo = { walk: makeVideo(videoHolder), run: makeVideo(videoHolder) }
+  for (const [kind, clip] of [['walk', WALK_CLIP], ['run', RUN_CLIP]] as const) {
+    const v = moveVideo[kind]
+    v.dataset.clip = clip
+    v.src = clipUrl(clip)
+    v.loop = true
+  }
+  const allVideos = [...videos, moveVideo.walk, moveVideo.run]
+  /** 걸어가서 할 일의 클립을 미리 골라 받아 둔 것 */
+  let prepared: { key: string; clip: string; scale: number; video: HTMLVideoElement } | null = null
 
   let cur: Playing | null = null
   let prev: { p: Playing; fadeStart: number } | null = null
@@ -132,26 +165,49 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let imgH = 1
 
   function freeVideo(): HTMLVideoElement {
-    return videos.find((v) => v !== cur?.video && v !== prev?.p.video && v !== pending?.video) ?? videos[0]
+    return videos.find((v) => v !== cur?.video && v !== prev?.p.video && v !== pending?.video && v !== prepared?.video) ?? videos[0]
   }
 
-  function load(scene: Scene, clip: string, scale: number) {
+  function setClip(video: HTMLVideoElement, clip: string) {
+    if (video.dataset.clip === clip) return
+    video.dataset.clip = clip
+    video.src = clipUrl(clip)
+  }
+
+  function load(scene: Scene, clip: string, scale: number, ready?: HTMLVideoElement) {
     if (pending) pending.video.pause()
-    const video = freeVideo()
+    const video = ready ?? (scene.kind === 'still' ? freeVideo() : moveVideo[scene.kind])
     pending = { key: scene.key, kind: scene.kind, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0 }
     renderer?.invalidate(video)
-    const url = clipUrl(clip)
-    if (video.dataset.clip !== clip) {
-      video.dataset.clip = clip
-      video.src = url
-    }
+    setClip(video, clip)
     video.loop = scene.kind !== 'still'
     video.currentTime = 0
     video.play().catch(() => {})
   }
 
+  /** 걷기 시작할 때: 도착해서 틀 클립을 미리 골라 받아 둔다 (도착하자마자 바로 이어지게) */
+  function prepare(cat: Cat) {
+    const w = cat.walk
+    if (!w) return
+    const key = `still:${cat.until}:${w.then}`
+    if (prepared?.key === key) return
+    const spot = ROOMS[w.dest.room].spots.find((s) => s.id === w.dest.spot)
+    const use = pickClip(w.then, w.dest.room, spot?.surface ?? 'floor', lastClip, Math.random, cat.toy)
+    prepared = null
+    const video = freeVideo()
+    setClip(video, use.id)
+    video.loop = false
+    video.load()
+    prepared = { key, clip: use.id, scale: use.scale ?? 1, video }
+  }
+
   function startScene(scene: Scene) {
     if (scene.kind === 'still') {
+      if (prepared?.key === scene.key) {
+        const p = prepared
+        prepared = null
+        return load(scene, p.clip, p.scale, p.video)
+      }
       const use = pickClip(scene.act!, currentRoom, scene.surface, lastClip, Math.random, scene.toy)
       load(scene, use.id, use.scale ?? 1)
       // 다음에 쓸 만한 클립을 미리 받아 둔다
@@ -199,6 +255,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   /** 지금 화면에 진주가 그려진 영역 (방 그림 기준 CSS px). 터치 판정용 */
   let catRect: Rect | null = null
   let shown = false
+  let lastTs = 0
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
   function resize(w: number, h: number) {
@@ -207,22 +264,53 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     renderer?.resize(w, h)
   }
 
+  let slotNow: LightSlot = 'day'
   function setSlot(slot: LightSlot) {
+    slotNow = slot
     renderer?.setTint(TINT[slot])
   }
+
+  // 브라우저가 그래픽 자원을 거둬 가는 일이 드물게 있다 (메모리 부족, 탭을 오래 뒤에 둠).
+  // 그러면 진주가 안 보이게 되므로, 돌려받는 대로 다시 그릴 준비를 한다
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault()
+    renderer = null
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    try {
+      renderer = new AlphaRenderer(canvas)
+      renderer.resize(imgW, imgH)
+      renderer.setTint(TINT[slotNow])
+    } catch {
+      renderer = null
+    }
+    for (const p of [cur, prev?.p, pending]) p?.video.pause()
+    cur = null
+    prev = null
+    pending = null
+  })
 
   /** 매 프레임 부른다. 진주가 이 방에 보이면 그 위치를, 아니면 null을 돌려준다 */
   function draw(cat: Cat, now: number, viewRoom: RoomId, ts: number): Pos | null {
     if (!renderer) return null
-    if (viewRoom !== currentRoom) {
-      // 다른 방을 보기 시작: 앞 방의 진주를 바로 지운다
-      currentRoom = viewRoom
-      for (const p of [cur, prev?.p, pending]) p?.video.pause()
-      cur = null
-      prev = null
-      pending = null
-    }
     const scene = sceneFor(cat, now, viewRoom)
+    const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0
+    lastTs = ts
+    const viewChanged = viewRoom !== currentRoom
+    if (viewChanged) {
+      currentRoom = viewRoom
+      // 진주를 따라 옆방으로 넘어온 것이면 걷던 모습 그대로 이어 간다. 아니면 앞 방의 진주를 바로 지운다
+      const walkingOn = !!scene && !!cur && cur.kind !== 'still' && cur.kind === scene.kind
+      if (!walkingOn) {
+        for (const p of [cur, prev?.p, pending]) p?.video.pause()
+        cur = null
+        pending = null
+      }
+      prev = null
+    }
+    if (cat.walk) prepare(cat)
+    // 걷는 중에 목적지가 바뀌어도 (부르기, 밥 주기) 걷던 모습은 그대로 이어 간다
+    if (scene && cur && !pending && cur.kind !== 'still' && cur.kind === scene.kind) cur.key = scene.key
 
     if (!scene) {
       // 진주가 이 방에 없다: 있던 진주는 서서히 사라진다
@@ -245,13 +333,24 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       // 걷는 중이면 위치를 따라간다
       for (const p of [cur, pending]) {
         if (p && p.key === scene.key) {
-          p.pos = scene.pos
+          // 걷는 동안 앞뒤(깊이)로는 천천히 움직인다. 계단을 다 내려온 순간처럼
+          // 집 그림에서는 몇 픽셀인 높이 차이가 방 화면에서는 바닥 끝에서 끝이라, 그대로 쓰면 휙 튄다
+          const glide = p === cur && p.kind !== 'still' && !viewChanged
+          const maxDy = 0.22 * dt
+          const maxDs = 0.1 * dt
+          p.pos = glide
+            ? {
+                x: scene.pos.x,
+                y: p.pos.y + Math.min(maxDy, Math.max(-maxDy, scene.pos.y - p.pos.y)),
+                size: p.pos.size + Math.min(maxDs, Math.max(-maxDs, scene.pos.size - p.pos.size)),
+              }
+            : scene.pos
           p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
     }
 
-    for (const v of videos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)
+    for (const v of allVideos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)
 
     // 준비된 다음 클립으로 넘어가기
     if (pending) {
@@ -302,6 +401,11 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       // 손가락으로 누르기 쉽게 조금 넉넉하게
       const pad = 10
       return x > catRect.x - pad && x < catRect.x + catRect.w + pad && y > catRect.y - pad && y < catRect.y + catRect.h + pad
+    },
+    /** 확인용: 영상들의 상태 */
+    debug() {
+      const v = (x: HTMLVideoElement | undefined) => (x ? `${x.dataset.clip} paused=${x.paused} rs=${x.readyState} t=${x.currentTime.toFixed(2)} err=${x.error?.code ?? ''}` : null)
+      return { ok: renderer !== null, cur: cur && [cur.key, v(cur.video)], pending: pending && [pending.key, v(pending.video)], prepared: prepared && [prepared.key, v(prepared.video)], prev: prev && v(prev.p.video) }
     },
     /** 지금 화면에 보이는 진주의 몸 영역 (방 그림 기준 CSS px). 안 보이면 null */
     body(): Rect | null {

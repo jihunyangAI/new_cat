@@ -683,3 +683,13 @@ body {
   background: #9fd6ee;
   transition: width 0.2s;
 }
+
+/* 방이 바뀔 때: 새 그림이 앞 방 그림 위에 서서히 나타난다 */
+.room-img.is-top {
+  transition: opacity 0.35s ease;
+}
+
+.room-img.is-top.is-loading {
+  opacity: 0;
+  transition: none;
+}

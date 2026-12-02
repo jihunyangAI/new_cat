@@ -103,9 +103,14 @@ const stage = el('main', 'stage', app)
 const roomView = el('section', 'room-view', stage)
 // 방 그림과 진주를 함께 움직이는 판 (세로 화면에서는 위아래로 밀어 진주 주변을 보여 준다)
 const roomBoard = el('div', 'room-board', roomView)
-const roomImg = el('img', 'room-img', roomBoard)
+// 방이 바뀔 때 앞 방 그림을 밑에 깔아 두고 새 그림을 그 위에 서서히 올린다
+const roomImgOld = el('img', 'room-img', roomBoard)
+roomImgOld.alt = ''
+roomImgOld.draggable = false
+const roomImg = el('img', 'room-img is-top', roomBoard)
 roomImg.alt = ''
 roomImg.draggable = false
+roomImg.addEventListener('load', () => roomImg.classList.remove('is-loading'))
 const roomCanvas = el('canvas', 'room-canvas', roomBoard)
 // 거품과 물줄기 (진주 위에 그린다)
 const fxCanvas = el('canvas', 'room-canvas', roomBoard)
@@ -590,6 +595,8 @@ function tick(ts: number) {
   maybeMeow(ts, cat.act !== 'sleep', w.room === viewRoom)
   drawBath()
   fx.draw(roomCat.body(), ts)
+  // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
+  if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = { act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: roomCanvas.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (Math.abs(want - focusY) > 0.002) {
@@ -600,7 +607,15 @@ function tick(ts: number) {
 }
 
 function drawRoom() {
-  if (slot) setSrc(roomImg, `/assets/bg/${viewRoom}-${slot}.webp`)
+  if (slot) {
+    const src = `/assets/bg/${viewRoom}-${slot}.webp`
+    if (roomImg.dataset.src && roomImg.dataset.src !== src) {
+      setSrc(roomImgOld, roomImg.dataset.src)
+      // 새 그림은 투명하게 시작해서 다 받으면 서서히 나타난다
+      roomImg.classList.add('is-loading')
+    }
+    setSrc(roomImg, src)
+  }
   roomTag.textContent = ROOMS[viewRoom].name[getLang()]
   for (const [id, b] of roomButtons) {
     b.classList.toggle('is-viewing', id === viewRoom)

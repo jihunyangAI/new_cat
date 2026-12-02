@@ -31,7 +31,8 @@ describe('진주의 생활', () => {
 
   it('한꺼번에 흘려보내도 조금씩 흘려보낸 것과 같다', () => {
     const once = advance(initCat(bahrain(8), 11), bahrain(14))
-    const steps = watch(initCat(bahrain(8), 11), bahrain(8), 6, 7, () => {})
+    // 7초씩 흘려보낸 뒤 같은 시각까지 맞춘다
+    const steps = advance(watch(initCat(bahrain(8), 11), bahrain(8), 6, 7, () => {}), bahrain(14))
     expect(steps).toEqual(once)
   })
 
