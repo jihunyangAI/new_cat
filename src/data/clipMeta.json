@@ -2110,5 +2110,125 @@
   "catArea": 82661,
   "loopIoU": 0.997,
   "pose": "p16"
+ },
+ "runFront-loop": {
+  "w": 768,
+  "h": 1024,
+  "fps": 24.0,
+  "pose": "runFront",
+  "loopIoU": 1.0,
+  "centerX": 0.502,
+  "footY": 0.8955,
+  "catArea": 210935,
+  "frames": 88,
+  "duration": 3.667,
+  "union": [
+   238,
+   157,
+   533,
+   940
+  ],
+  "box": [
+   238,
+   157,
+   533,
+   940
+  ]
+ },
+ "runBack-loop": {
+  "w": 768,
+  "h": 1024,
+  "fps": 24.0,
+  "pose": "runBack",
+  "loopIoU": 1.0,
+  "centerX": 0.5026,
+  "footY": 0.8184,
+  "catArea": 97219,
+  "frames": 88,
+  "duration": 3.667,
+  "union": [
+   282,
+   323,
+   490,
+   852
+  ],
+  "box": [
+   282,
+   323,
+   490,
+   852
+  ]
+ },
+ "turn": {
+  "w": 768,
+  "h": 1024,
+  "fps": 60.0,
+  "pose": "turn",
+  "loopIoU": 0.0,
+  "frames": 66,
+  "duration": 1.1,
+  "centerX": 0.4993,
+  "footY": 0.8408,
+  "catArea": 100199,
+  "union": [
+   149,
+   420,
+   619,
+   873
+  ],
+  "box": [
+   149,
+   420,
+   619,
+   873
+  ]
+ },
+ "turnIn": {
+  "w": 768,
+  "h": 1024,
+  "fps": 60.0,
+  "pose": "turnIn",
+  "loopIoU": 0.0,
+  "frames": 29,
+  "duration": 0.483,
+  "centerX": 0.4993,
+  "footY": 0.8408,
+  "catArea": 100199,
+  "union": [
+   163,
+   421,
+   609,
+   873
+  ],
+  "box": [
+   163,
+   421,
+   609,
+   873
+  ]
+ },
+ "turnOut": {
+  "w": 768,
+  "h": 1024,
+  "fps": 60.0,
+  "pose": "turnOut",
+  "loopIoU": 0.0,
+  "frames": 35,
+  "duration": 0.583,
+  "centerX": 0.4993,
+  "footY": 0.8408,
+  "catArea": 100199,
+  "union": [
+   149,
+   420,
+   619,
+   873
+  ],
+  "box": [
+   149,
+   420,
+   619,
+   873
+  ]
  }
 }

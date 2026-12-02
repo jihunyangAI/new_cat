@@ -23,6 +23,18 @@
   "along": "h",
   "perSec": 0.255
  },
+ "runFront": {
+  "clip": "runFront-loop",
+  "cycle": 0.458,
+  "along": "h",
+  "perSec": 0.907
+ },
+ "runBack": {
+  "clip": "runBack-loop",
+  "cycle": 0.458,
+  "along": "h",
+  "perSec": 0.912
+ },
  "up": {
   "clip": "hop-up",
   "cycle": 2.0,
@@ -42,5 +54,26 @@
    0.367,
    0.667
   ]
+ },
+ "turn": {
+  "clip": "turn",
+  "cycle": 1.1,
+  "along": "w",
+  "perSec": 0,
+  "once": true
+ },
+ "turnIn": {
+  "clip": "turnIn",
+  "cycle": 0.483,
+  "along": "w",
+  "perSec": 0,
+  "once": true
+ },
+ "turnOut": {
+  "clip": "turnOut",
+  "cycle": 0.583,
+  "along": "w",
+  "perSec": 0,
+  "once": true
  }
 }

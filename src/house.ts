@@ -225,7 +225,88 @@ const SMALL_LEG = 0.04
  *  몸이 보는 쪽과 가는 쪽이 어긋난다 (앞을 보고 걸어오면서 옆으로 밀린다).
  *  그래서 옆으로 걷는 구간과 앞뒤로 걷는 구간으로 나눈다:
  *  안쪽으로 갈 때는 먼저 옆으로 간 뒤 안쪽으로, 앞쪽으로 올 때는 먼저 앞으로 나온 뒤 옆으로. */
-export function walkLegs(a: XY, b: XY): XY[] {
+export function walkLegs(a: XY, b: XY, room?: RoomId): XY[] {
+  const plain = plainLegs(a, b)
+  const blocks = room ? ROOMS[room].blocks : undefined
+  if (!blocks) return plain
+  // 가구 안에서 나오거나 들어갈 때는 그 가구를 따지지 않는다
+  const walls = blocks.filter((w) => !inside(w, a) && !inside(w, b))
+  const clear = (p: XY, q: XY) => !walls.some((w) => crosses(w, p, q))
+  if (plain.every((p, i) => i === 0 || clear(plain[i - 1], p))) return plain
+  const key = `${room}:${a.x},${a.y},${b.x},${b.y}`
+  if (key !== detourKey) {
+    detourKey = key
+    detour = findDetour(a, b, walls, clear) ?? plain
+  }
+  return detour
+}
+
+type Block = [number, number, number, number]
+let detourKey = ''
+let detour: XY[] = []
+
+function inside(w: Block, p: XY): boolean {
+  return p.x > w[0] && p.x < w[2] && p.y > w[1] && p.y < w[3]
+}
+
+/** 선분(거의 가로나 세로)이 가구를 지나는가 */
+function crosses(w: Block, p: XY, q: XY): boolean {
+  return Math.max(p.x, q.x) > w[0] && Math.min(p.x, q.x) < w[2] && Math.max(p.y, q.y) > w[1] && Math.min(p.y, q.y) < w[3]
+}
+
+/** 가구에 들어간 점을 가장 가까운 빈 바닥으로 옮긴다 (앞쪽으로) */
+export function freeSpot(room: RoomId, p: XY): XY {
+  let y = p.y
+  for (const w of [...(ROOMS[room].blocks ?? [])].sort((m, n) => m[3] - n[3])) if (inside(w, { x: p.x, y })) y = w[3] + 0.01
+  return { x: p.x, y }
+}
+
+/** 꺾을 때마다 이만큼 더 먼 것으로 친다 (자주 꺾지 않게) */
+const TURN_COST = 0.08
+
+/** 가구를 피해 옆과 앞뒤로만 가는 가장 짧은 길. 꺾는 곳은 가구의 모서리와 출발, 도착 지점의 가로세로 줄 위에 있다 */
+function findDetour(a: XY, b: XY, walls: Block[], clear: (p: XY, q: XY) => boolean): XY[] | null {
+  const E = 0.006
+  const uniq = (v: number[]) => [...new Set(v)].sort((m, n) => m - n)
+  const xs = uniq([a.x, b.x, ...walls.flatMap((w) => [w[0] - E, w[2] + E]).filter((x) => x > 0.06 && x < 0.94)])
+  const ys = uniq([a.y, b.y, ...walls.flatMap((w) => [w[1] - E, w[3] + E]).filter((y) => y > 0.4 && y < 0.88)])
+  // 상태: 줄의 교차점 하나와 그곳에 온 방향 (0 옆으로, 1 앞뒤로)
+  const id = (i: number, j: number, d: number) => (i * ys.length + j) * 2 + d
+  const total = xs.length * ys.length * 2
+  const cost = new Array<number>(total).fill(Infinity)
+  const from = new Array<number>(total).fill(-1)
+  const done = new Array<boolean>(total).fill(false)
+  const at = (n: number): XY => ({ x: xs[Math.floor(n / 2 / ys.length)], y: ys[Math.floor(n / 2) % ys.length] })
+  for (const d of [0, 1]) cost[id(xs.indexOf(a.x), ys.indexOf(a.y), d)] = 0
+  const goal = [0, 1].map((d) => id(xs.indexOf(b.x), ys.indexOf(b.y), d))
+  for (;;) {
+    let n = -1
+    for (let k = 0; k < total; k++) if (!done[k] && cost[k] < Infinity && (n < 0 || cost[k] < cost[n])) n = k
+    if (n < 0) return null
+    if (goal.includes(n)) {
+      const path: XY[] = []
+      for (let k = n; k >= 0; k = from[k]) path.unshift(at(k))
+      // 한 줄로 이어지는 점은 뺀다
+      return path.filter((p, i) => i === 0 || i === path.length - 1 || !((path[i - 1].x === p.x && path[i + 1].x === p.x) || (path[i - 1].y === p.y && path[i + 1].y === p.y)))
+    }
+    done[n] = true
+    const i = Math.floor(n / 2 / ys.length)
+    const j = Math.floor(n / 2) % ys.length
+    const steps: [number, number, number][] = [[i - 1, j, 0], [i + 1, j, 0], [i, j - 1, 1], [i, j + 1, 1]]
+    for (const [x, y, d] of steps) {
+      if (x < 0 || y < 0 || x >= xs.length || y >= ys.length) continue
+      const m = id(x, y, d)
+      if (done[m] || !clear(at(n), at(m))) continue
+      const c = cost[n] + leg(at(n), at(m)).len + (d === n % 2 ? 0 : TURN_COST)
+      if (c < cost[m]) {
+        cost[m] = c
+        from[m] = n
+      }
+    }
+  }
+}
+
+function plainLegs(a: XY, b: XY): XY[] {
   const dx = Math.abs(b.x - a.x)
   const dy = (Math.abs(b.y - a.y) * 16) / 9
   if (dx < SMALL_LEG || dy < SMALL_LEG) return [a, b]
@@ -239,6 +320,16 @@ function leg(p: XY, q: XY): { len: number; dir: Heading; left: boolean } {
   const dy = ((q.y - p.y) * 16) / 9
   if (Math.abs(dy) > Math.abs(dx)) return { len: Math.hypot(dx, dy / DEPTH), dir: dy > 0 ? 'front' : 'back', left: false }
   return { len: Math.hypot(dx, dy), dir: 'side', left: dx < 0 }
+}
+
+/** 걷기용: 처음과 끝의 15%만 속도를 올리고 내리고, 가운데는 일정하게 간다 */
+export function pace(f: number): number {
+  const t = Math.min(1, Math.max(0, f))
+  const r = 0.15
+  const peak = 1 / (1 - r)
+  if (t < r) return (peak * t * t) / (2 * r)
+  if (t > 1 - r) return 1 - (peak * (1 - t) * (1 - t)) / (2 * r)
+  return peak * (t - r / 2)
 }
 
 /** 길 전체의 걷는 거리 */

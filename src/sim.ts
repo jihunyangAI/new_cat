@@ -3,7 +3,7 @@
 // 진주는 상태 값 4개(배부름, 기운, 즐거움, 깨끗함)와 바레인 시각에 따라 스스로 행동을 고른다.
 // 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
-import { WALK_Y, along, legsLength, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, walkLegs, type HousePt, type Place, type StairKey } from './house'
+import { WALK_Y, along, alongLegs, freeSpot, legsLength, pace, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, walkLegs, type HousePt, type Place, type StairKey } from './house'
 import { PICNIC, ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
@@ -240,7 +240,7 @@ function spotPlace(room: RoomId, s: Spot): Place {
 }
 
 function floorPlace(room: RoomId, rng: Rng): Place {
-  return { room, x: between(rng, 0.16, 0.84), y: between(rng, 0.68, 0.88) }
+  return { room, ...freeSpot(room, { x: between(rng, 0.16, 0.84), y: between(rng, 0.68, 0.88) }) }
 }
 
 /** 밥그릇 앞 */
@@ -286,6 +286,12 @@ function pickDest(from: Place, room: RoomId, e: number, slot: LightSlot, rng: Rn
   return place
 }
 
+/** 방 안의 길을 f만큼 간 곳 (방 화면에 보이는 자리와 같다) */
+function onLegs(room: RoomId, a: { x: number; y: number }, b: { x: number; y: number }, f: number): Place {
+  const p = alongLegs(walkLegs(a, b, room), pace(f))
+  return { room, x: p.x, y: p.y }
+}
+
 /** 지금 서 있는 곳 (걷는 중이면 길 위의 그 자리) */
 function herePlace(cat: Cat, now: number): Place {
   if (!cat.walk) return cat.place
@@ -296,12 +302,13 @@ function herePlace(cat: Cat, now: number): Place {
   // 방을 가로지르는 길과 자리 사이를 걷는 중이면 그 사이의 한 점
   if (ph.phase === 'lead') {
     const a = cat.walk.off ?? cat.place
-    return { room: cat.place.room, x: a.x + (cat.place.x - a.x) * ph.f, y: a.y + (WALK_Y - a.y) * ph.f }
+    return onLegs(cat.place.room, a, { x: cat.place.x, y: WALK_Y }, ph.f)
   }
   if (ph.phase === 'tail') {
     const b = cat.walk.on ?? cat.walk.dest
-    return { room: cat.walk.dest.room, x: cat.walk.dest.x + (b.x - cat.walk.dest.x) * ph.f, y: WALK_Y + (b.y - WALK_Y) * ph.f }
+    return onLegs(cat.walk.dest.room, { x: cat.walk.dest.x, y: WALK_Y }, b, ph.f)
   }
+  if (cat.place.room === cat.walk.dest.room) return onLegs(cat.place.room, cat.walk.off ?? cat.place, cat.walk.on ?? cat.walk.dest, ph.f)
   const w = whereNow(cat, now)
   return { room: w.room, x: Math.min(0.94, Math.max(0.06, toRoomX(w.room, w.u))), y: toRoomY(w.room, w.v) }
 }
@@ -361,15 +368,15 @@ function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: nu
   if (sameRoom) {
     // 같은 방 안에서는 방 화면에 보이는 거리로 걷는 시간을 정한다.
     // (집 그림에서는 방 하나가 작아서, 그 거리로 계산하면 방 화면에서 미끄러지듯 순식간에 옮겨 간다)
-    ms = Math.max(1600, roomMs(legsLength(walkLegs(a, b)), (sizeA + sizeB) / 2))
+    ms = Math.max(1600, roomMs(legsLength(walkLegs(a, b, dest.room)), (sizeA + sizeB) / 2))
   } else {
     // 다른 방으로 갈 때: 먼저 방을 가로지르는 길(바닥 앞쪽)까지 똑바로 걸어 나오고,
     // 도착한 방에서는 갈 자리 앞까지 옆으로 간 다음 똑바로 걸어 들어간다
     // (방을 가로지르는 길은 자리의 가로 위치에서 시작하고 끝난다)
     const laneA = { x: base.place.x, y: WALK_Y }
     const laneB = { x: dest.x, y: WALK_Y }
-    if (roomDistance(a, laneA) > 0.03) lead = roomMs(legsLength(walkLegs(a, laneA)), (sizeA + sizeAtY(WALK_Y)) / 2)
-    if (roomDistance(laneB, b) > 0.03) tail = roomMs(legsLength(walkLegs(laneB, b)), (sizeB + sizeAtY(WALK_Y)) / 2)
+    if (roomDistance(a, laneA) > 0.03) lead = roomMs(legsLength(walkLegs(a, laneA, base.place.room)), (sizeA + sizeAtY(WALK_Y)) / 2)
+    if (roomDistance(laneB, b) > 0.03) tail = roomMs(legsLength(walkLegs(laneB, b, dest.room)), (sizeB + sizeAtY(WALK_Y)) / 2)
     // 집 그림의 길에서 처음과 끝의 짧은 구간(자리 ↔ 바닥)은 위의 시간에 들어 있다
     const mid = pts.length >= 4 ? pathLength(pts.slice(1, -1)) : len
     ms = (mid / (run ? SPEED.run : SPEED.walk)) * SEC
@@ -745,7 +752,7 @@ export function call(cat: Cat, now: number, place: Place): { cat: Cat; reply: Re
   if (rng() < 0.2) return { cat: { ...cat, seed }, reply: 'no' }
   const base = fresh(cat, now, seed)
   const far = place.room !== base.place.room
-  return { cat: going(base, place, far && rng() < 0.5, 'sit', between(rng, 10, 20) * SEC), reply: 'ok' }
+  return { cat: going(base, { ...place, ...freeSpot(place.room, place) }, far && rng() < 0.5, 'sit', between(rng, 10, 20) * SEC), reply: 'ok' }
 }
 
 // ---- 목욕 (new_plan.md 5.1) ----

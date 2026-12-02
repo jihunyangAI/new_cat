@@ -46,7 +46,17 @@ GAITS = {
     'run': dict(src='a042-zoomies', start=32, length=27, repeats=5, speed=34.0 * FPS, along='w', cells=9),
     'front': dict(new='walk-front', start=40, length=21, repeats=6, steps=1, along='h', cells=10),
     'back': dict(new='walk-back', start=31, length=34, repeats=4, steps=2, along='h', cells=12),
+    # 앞뒤로 달리기. match: 몸 크기를 그 걸음과 맞춘다 (꼬리를 세우는 정도가 달라서 키로는 맞출 수 없다)
+    'runFront': dict(new='run-front', start=56, length=11, repeats=8, along='h', cells=0, match='front', dim=70),
+    'runBack': dict(new='run-back', start=54, length=11, repeats=8, along='h', cells=0, match='back', dim=90),
 }
+# 돌아서기: 옆모습(오른쪽) → 앞모습 → 옆모습(왼쪽). 반복하지 않고 한 번 튼다. 원본이 느려서 60fps로 빠르게 담는다
+TURNS = {
+    'turn': dict(new='turn', start=26, end=92),
+    'turnIn': dict(new='turn', start=26, end=55),
+    'turnOut': dict(new='turn', start=57, end=92),
+}
+TURN_FPS = 60
 SEAM = 2  # 이음매에서 겹쳐 섞는 프레임 수
 
 # 뛰어오르기(뒷모습)와 뛰어내리기(앞모습): 반복하지 않고 한 번 튼다.
@@ -63,8 +73,8 @@ def read_frames(path: Path) -> np.ndarray:
     return np.frombuffer(raw, np.uint8).reshape(-1, H2, W, 3)
 
 
-def write_clip(path: Path, frames: np.ndarray):
-    cmd = ['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H2}', '-r', str(FPS), '-i', '-',
+def write_clip(path: Path, frames: np.ndarray, fps: int = FPS):
+    cmd = ['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H2}', '-r', str(fps), '-i', '-',
            '-c:v', 'libx264', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-crf', '19', '-g', '12', '-movflags', '+faststart', '-an', str(path)]
     subprocess.run(cmd, input=frames.tobytes(), check=True)
 
@@ -119,6 +129,20 @@ def open_leg_gaps(src: np.ndarray) -> np.ndarray:
     return out
 
 
+def body_width(cyc: np.ndarray) -> float:
+    """몸통의 폭 (꼬리와 발이 아닌 가장 넓은 줄)"""
+    a = cyc[:, H:, :, 0] > 128
+    return float(np.median(a.sum(axis=2).max(axis=1)))
+
+
+def dim_shadow(src: np.ndarray, level: int) -> np.ndarray:
+    """발밑의 얼룩진 그림자를 옅게 한다"""
+    out = src.copy()
+    a = out[:, H:].astype(np.float32)
+    out[:, H:] = np.clip((a - level) / (255 - level), 0, 1) * 255
+    return out
+
+
 def one_cycle(src: np.ndarray, start: int, length: int) -> np.ndarray:
     """한 주기. 제자리걸음이라도 한 주기 동안 몸이 몇 픽셀 밀리므로, 그만큼을 주기 전체에 나눠 되돌려서
     끝이 처음과 같은 자리에서 끝나게 한다. 그 뒤 끝의 몇 프레임을 주기 시작 직전 프레임과 섞는다."""
@@ -137,6 +161,7 @@ def one_cycle(src: np.ndarray, start: int, length: int) -> np.ndarray:
 meta = json.load(open(root / 'src/data/clipMeta.json'))
 sprites = json.load(open(root / 'src/data/houseSprites.json'))
 gait = {}
+widths = {}
 
 for name, g in GAITS.items():
     start, length, repeats, cells_n = g['start'], g['length'], g['repeats'], g['cells']
@@ -144,6 +169,8 @@ for name, g in GAITS.items():
     src = read_frames((packed / f"{g['new']}.mp4") if is_new else (clips / f"{g['src']}.mp4"))
     if is_new:
         src = open_leg_gaps(src)
+        if g.get('dim'):
+            src = dim_shadow(src, g['dim'])
     cyc = one_cycle(src, start, length)
     out_id = f'{name}-loop'
     write_clip(clips / f'{out_id}.mp4', np.concatenate([cyc] * repeats))
@@ -165,7 +192,16 @@ for name, g in GAITS.items():
         m = dict(w=W, h=H, fps=float(FPS), pose=name, loopIoU=1.0,
                  centerX=round((union[0] + union[2]) / 2 / W, 4), footY=round(foot / H, 4),
                  catArea=int(meta['a068-walk']['catArea'] * (tall / SIDE_HEIGHT) ** 2))
-        speed = STEP_PER_HEIGHT * tall * g['steps'] / (length / FPS)
+        if 'match' in g:
+            # 옆으로 달릴 때와 같은 속도라고 본다 (키에 비례)
+            like = meta[f"{g['match']}-loop"]
+            k = body_width(cyc) / widths[g['match']]
+            m['catArea'] = int(like['catArea'] * k * k)
+            height = SIDE_HEIGHT * (m['catArea'] / meta['a068-walk']['catArea']) ** 0.5
+            speed = GAITS['run']['speed'] * height / SIDE_HEIGHT
+        else:
+            speed = STEP_PER_HEIGHT * tall * g['steps'] / (length / FPS)
+            widths[name] = body_width(cyc)
     else:
         # catArea와 footY는 원본 그대로 둔다 (다른 클립과 이어질 때 몸 크기와 발 높이가 달라지지 않게)
         m = dict(meta[g['src']])
@@ -184,6 +220,9 @@ for name, g in GAITS.items():
         'perSec': round(speed * (DEPTH if depth else 1) / (body_h if depth else body_w), 3),
     }
 
+    if not cells_n:
+        print(name, gait[name], 'catArea', m['catArea'], 'union', union, 'KB', (clips / f'{out_id}.mp4').stat().st_size // 1024)
+        continue
     # 집 화면용 작은 그림: 한 주기에서 고르게 뽑는다
     pad = 6
     x0, y0, x1, y1 = max(0, union[0] - pad), max(0, union[1] - pad), min(W, union[2] + pad), min(H, union[3] + pad)
@@ -236,6 +275,27 @@ for name, g in HOPS.items():
         'move': [round((g['off'] - g['start']) / n, 3), round((g['land'] - g['start']) / n, 3)],
     }
     print(name, gait[name], 'union', union, 'clip KB', (clips / f'{out_id}.mp4').stat().st_size // 1024)
+
+for name, g in TURNS.items():
+    src = open_leg_gaps(read_frames(packed / f"{g['new']}.mp4"))
+    seg = src[g['start']:g['end']]
+    out_id = f'{name}'
+    write_clip(clips / f'{out_id}.mp4', seg, TURN_FPS)
+    alpha = seg[:, H:, :, 0].astype(np.float32) / 255
+    solid = alpha.max(axis=0) > 0.5
+    xs = np.where(solid.any(axis=0))[0]
+    ys = np.where(solid.any(axis=1))[0]
+    union = [int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1]
+    # 원본의 첫 장면(옆모습으로 선 모습)으로 크기와 발 높이를 정한다
+    a0 = src[0, H:, :, 0] > 128
+    r0 = np.where(a0.any(axis=1))[0]
+    c0 = np.where(a0.any(axis=0))[0]
+    n = len(seg)
+    meta[out_id] = dict(w=W, h=H, fps=float(TURN_FPS), pose=out_id, loopIoU=0.0, frames=n, duration=round(n / TURN_FPS, 3),
+                        centerX=round((c0[0] + c0[-1] + 1) / 2 / W, 4), footY=round((r0[-1] + 1) / H, 4),
+                        catArea=int(meta['a068-walk']['catArea'] * ((r0[-1] - r0[0] + 1) / SIDE_HEIGHT) ** 2), union=union, box=union)
+    gait[name] = {'clip': out_id, 'cycle': round(n / TURN_FPS, 3), 'along': 'w', 'perSec': 0, 'once': True}
+    print(name, gait[name], meta[out_id], 'KB', (clips / f'{out_id}.mp4').stat().st_size // 1024)
 
 json.dump(meta, open(root / 'src/data/clipMeta.json', 'w'), indent=1)
 json.dump(sprites, open(root / 'src/data/houseSprites.json', 'w'), indent=1)

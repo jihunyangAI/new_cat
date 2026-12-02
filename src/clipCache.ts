@@ -3,7 +3,7 @@
 
 import { clipUrl } from './clips'
 
-const MAX = 18
+const MAX = 23
 
 interface Entry {
   url: Promise<string>

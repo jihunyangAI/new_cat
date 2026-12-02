@@ -5,7 +5,7 @@
 
 import { ClipCache } from './clipCache'
 import { CLIP_META, GAIT, pickClip, type Gait } from './clips'
-import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkDistance, walkLegs, type Heading } from './house'
+import { WALK_Y, alongLegs, pace, sizeAtY, toRoomX, walkDistance, walkLegs, type Heading } from './house'
 import { AlphaRenderer, type Layer, type Rect, type RoomRenderer } from './renderer'
 import { Canvas2DRenderer } from './renderer2d'
 import { ROOMS, type RoomId, type StairPt, type Surface } from './rooms'
@@ -23,6 +23,27 @@ const TINT: Record<LightSlot, [number, number, number]> = {
 }
 
 const FADE_MS = 300
+/** 돌아서는 모습과 바뀔 때는 짧게 (자세가 비슷해서, 길면 몸이 둘로 보인다) */
+const TURN_FADE_MS = 130
+/** 돌아서는 클립의 빠르기 */
+const TURN_RATE = 1.2
+/** 돌아선 뒤, 그동안 멈춰 있던 만큼을 따라잡는 시간 (초) */
+const CATCH_UP = 0.45
+
+/** 반복하지 않고 한 번만 트는 모습 (뛰어 오르내리기, 돌아서기) */
+function isOnce(g: Gait): boolean {
+  return !!GAIT[g].move || !!GAIT[g].once
+}
+
+/** 걷는 모습이 바뀔 때 사이에 넣을 돌아서는 모습. flip은 클립을 뒤집을지 (클립은 오른쪽 → 앞 → 왼쪽으로 돈다) */
+function turnBetween(from: Gait, fromLeft: boolean, to: Gait, toLeft: boolean): { gait: Gait; flip: boolean } | null {
+  const side = (g: Gait) => g === 'walk' || g === 'run'
+  const front = (g: Gait) => g === 'front' || g === 'runFront'
+  if (side(from) && side(to)) return fromLeft === toLeft ? null : { gait: 'turn', flip: fromLeft }
+  if (side(from) && front(to)) return { gait: 'turnIn', flip: fromLeft }
+  if (front(from) && side(to)) return { gait: 'turnOut', flip: !toLeft }
+  return null
+}
 
 /** 방 배경 그림 안의 위치와 크기 (비율) */
 export interface Pos {
@@ -105,7 +126,7 @@ function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading;
   /** a에서 b로 가는 길 위의 한 점. 옆으로 걷는 구간과 앞뒤로 걷는 구간으로 나뉘어 있어서
    *  늘 보는 쪽으로만 간다. 몸 크기는 깊이(y)를 따라 바뀐다 */
   const onLegs = (a: Pos, b: Pos, f: number) => {
-    const p = alongLegs(walkLegs(a, b), pace(f))
+    const p = alongLegs(walkLegs(a, b, viewRoom), pace(f))
     const k = Math.abs(b.y - a.y) > 0.001 ? (p.y - a.y) / (b.y - a.y) : f
     return { x: p.x, y: onTreads(viewRoom, p.x, p.y), size: lerp(a.size, b.size, Math.min(1, Math.max(0, k))), dir: p.dir, left: p.left }
   }
@@ -193,9 +214,8 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
     }
     const dir = pos.dir ?? 'side'
     const left = pos.left ?? w.left
-    // 앞뒤로 갈 때는 앞모습과 뒷모습으로 간다. 달리는 중이어도 그렇다:
-    // 앞뒤로 달리는 모습은 없어서 걷는 모습을 빠르게 튼다 (옆으로 달리는 모습으로 앞뒤로 가면 몸이 옆을 본 채 밀린다)
-    const gait: Gait = dir === 'side' ? kind : dir
+    // 앞뒤로 갈 때는 앞모습과 뒷모습으로 간다
+    const gait: Gait = dir === 'side' ? kind : kind === 'run' ? (dir === 'front' ? 'runFront' : 'runBack') : dir
     return { key: `${gait}:${cat.since}`, kind, gait, act: null, surface: 'floor', pos, flip: gait === 'walk' || gait === 'run' ? left : false }
   }
 
@@ -215,16 +235,6 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
 
 function mix(a: Pos, b: Pos, f: number): Pos {
   return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), size: lerp(a.size, b.size, f) }
-}
-
-/** 걷기용: 처음과 끝의 15%만 속도를 올리고 내리고, 가운데는 일정하게 간다 */
-function pace(f: number): number {
-  const t = Math.min(1, Math.max(0, f))
-  const r = 0.15
-  const peak = 1 / (1 - r)
-  if (t < r) return (peak * t * t) / (2 * r)
-  if (t > 1 - r) return 1 - (peak * (1 - t) * (1 - t)) / (2 * r)
-  return peak * (t - r / 2)
 }
 
 function placePos(room: RoomId, x: number, y: number, spotId?: string): Pos {
@@ -257,6 +267,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let prev: { p: Playing; fadeStart: number } | null = null
   let pending: Playing | null = null
   let curFadeStart = 0
+  let fadeMs = FADE_MS
   let lastClip = ''
   let clipErrors = 0
   let warmed = false
@@ -315,13 +326,13 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, tilt: scene.pos.tilt ?? 0, started: 0, asked: performance.now() }
     renderer?.invalidate(video)
     setClip(video, clip)
-    const hop = !!scene.gait && !!GAIT[scene.gait].move
+    const hop = !!scene.gait && isOnce(scene.gait)
     video.loop = scene.kind !== 'still' && !hop
     // 걷기와 달리기는 반복 클립이라 어디서 이어 틀어도 된다. 되감으면 그 순간 걸음이 끊긴다
     if (scene.kind === 'still' || hop) video.currentTime = 0
     // 뛰는 클립은 뛰는 시간에 딱 맞게 튼다
     // (아직 받는 중이면 다 받았을 때 빠르기가 기본값으로 돌아가므로 기본값도 함께 정한다)
-    video.defaultPlaybackRate = hop ? GAIT[scene.gait!].cycle / (HOP_MS / 1000) : 1
+    video.defaultPlaybackRate = hop ? (GAIT[scene.gait!].move ? GAIT[scene.gait!].cycle / (HOP_MS / 1000) : TURN_RATE) : 1
     video.playbackRate = video.defaultPlaybackRate
     video.play().catch(() => {})
   }
@@ -402,7 +413,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let strideFrom: Pos | null = null
   let strideRate = 1
   function matchStride(scene: Scene, dt: number) {
-    if (!cur || !cur.gait || GAIT[cur.gait].move || cur.key !== scene.key || dt <= 0) {
+    if (!cur || !cur.gait || isOnce(cur.gait) || cur.key !== scene.key || dt <= 0) {
       strideFrom = null
       return
     }
@@ -440,6 +451,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let lastCheck = 0
   let gaitWant: Gait | null = null
   let gaitWantAt = 0
+  /** 돌아서는 중: 그동안 제자리에 있다. 끝나면 lag만큼 뒤처진 곳에서 따라잡는다 */
+  let turn: { gait: Gait; flip: boolean; pos: Pos; key: string; asked: number } | null = null
+  let lag: { x: number; y: number; size: number } | null = null
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
   function resize(w: number, h: number) {
@@ -520,7 +534,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     if (!renderer) return null
     let scene = sceneFor(cat, now, viewRoom)
     // 걷는 모습(옆, 앞, 뒤)은 새 방향이 잠깐이라도 이어질 때만 바꾼다. 모퉁이에서 한순간 몸을 돌렸다 되돌리지 않게
-    if (scene?.gait && cur?.gait && scene.gait !== cur.gait && viewRoom === currentRoom && !GAIT[scene.gait].move && !GAIT[cur.gait].move) {
+    if (scene?.gait && cur?.gait && scene.gait !== cur.gait && viewRoom === currentRoom && !isOnce(scene.gait) && !isOnce(cur.gait)) {
       if (gaitWant !== scene.gait) {
         gaitWant = scene.gait
         gaitWantAt = ts
@@ -534,6 +548,32 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0
     lastTs = ts
     const viewChanged = viewRoom !== currentRoom
+    if (viewChanged || !scene?.gait || isOnce(scene.gait) || whereNow(cat, now).stair) {
+      turn = null
+      lag = null
+    } else {
+      // 걷다가 옆에서 옆으로, 옆에서 앞으로, 앞에서 옆으로 방향을 바꾸면 제자리에서 몸을 돌린다.
+      // 곧 도착하거나 클립을 아직 받지 못했으면 넘어간다 (겹쳐 바뀐다)
+      if (!turn && !lag && !pending && cur?.gait && !isOnce(cur.gait) && cat.until - now > 1600) {
+        const t = turnBetween(cur.gait, cur.flip, scene.gait, scene.flip)
+        if (t && cache.ready(GAIT[t.gait].clip)) turn = { ...t, pos: { ...cur.pos, tilt: 0 }, key: `${t.gait}:${ts}`, asked: ts }
+      }
+      if (turn) {
+        const left = cur?.key === turn.key ? cur.video.duration - cur.video.currentTime : Infinity
+        if (left < 0.06 || ts - turn.asked > 2000) {
+          lag = { x: turn.pos.x - scene.pos.x, y: turn.pos.y - scene.pos.y, size: turn.pos.size - scene.pos.size }
+          turn = null
+        } else {
+          scene = { ...scene, gait: turn.gait, key: turn.key, pos: turn.pos, flip: turn.flip }
+        }
+      }
+      if (!turn && lag) {
+        const k = Math.max(0, 1 - dt / CATCH_UP)
+        lag = { x: lag.x * k, y: lag.y * k, size: lag.size * k }
+        if (Math.hypot(lag.x, lag.y) < 0.002) lag = null
+        else scene = { ...scene, pos: { ...scene.pos, x: scene.pos.x + lag.x, y: scene.pos.y + lag.y, size: scene.pos.size + lag.size } }
+      }
+    }
     if (viewChanged) {
       currentRoom = viewRoom
       // 진주를 따라 옆방으로 넘어온 것이면 걷던 모습 그대로 이어 간다. 아니면 앞 방의 진주를 바로 지운다
@@ -559,6 +599,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       }
       if (cur) {
         prev = { p: cur, fadeStart: ts }
+        fadeMs = FADE_MS
         cur = null
       }
     } else {
@@ -574,7 +615,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         if (p && p.key === scene.key) {
           // 걷는 동안 앞뒤(깊이)로는 천천히 움직인다. 계단을 다 내려온 순간처럼
           // 집 그림에서는 몇 픽셀인 높이 차이가 방 화면에서는 바닥 끝에서 끝이라, 그대로 쓰면 휙 튄다
-          const glide = p === cur && p.kind !== 'still' && !viewChanged && !onStairs && !(p.gait && GAIT[p.gait].move)
+          const glide = p === cur && p.kind !== 'still' && !viewChanged && !onStairs && !(p.gait && isOnce(p.gait))
           const maxDy = 0.22 * dt
           const maxDs = 0.1 * dt
           p.pos = glide
@@ -590,6 +631,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
           if (p === cur && p.gait && flip !== p.flip && !viewChanged && !prev) {
             prev = { p: { ...p }, fadeStart: ts }
             curFadeStart = ts
+            fadeMs = FADE_MS
           }
           p.flip = flip
         }
@@ -640,6 +682,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         const fade = cur ? needsFade(cur, p) : true
         if (cur && fade) prev = { p: cur, fadeStart: ts }
         else if (cur) cur.video.pause()
+        const turning = (g: Gait | null) => !!g && !!GAIT[g].once
+        fadeMs = turning(p.gait) || (cur && turning(cur.gait)) ? TURN_FADE_MS : FADE_MS
         curFadeStart = fade ? ts : ts - FADE_MS
         cur = p
         pending = null
@@ -654,7 +698,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       }
     }
 
-    if (prev && ts - prev.fadeStart > FADE_MS) {
+    if (prev && ts - prev.fadeStart > fadeMs) {
       if (prev.p.video !== cur?.video) prev.p.video.pause()
       prev = null
     }
@@ -662,9 +706,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     const layers: Layer[] = []
     // 모습을 바꿀 때: 새 모습이 다 나타날 때까지 앞 모습을 그대로 두고, 그 뒤에 앞 모습을 거둔다.
     // (둘을 동시에 반씩 섞으면 그 사이에 진주가 반투명해져서 뒤 배경이 비친다)
-    const fadeIn = cur ? Math.min(1, (ts - curFadeStart) / FADE_MS) : 1
+    const fadeIn = cur ? Math.min(1, (ts - curFadeStart) / fadeMs) : 1
     if (prev) {
-      const f = (ts - prev.fadeStart) / FADE_MS
+      const f = (ts - prev.fadeStart) / fadeMs
       const opacity = cur ? (f < 0.5 ? 1 : 2 - 2 * f) : 1 - f
       layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity, flip: prev.p.flip, tilt: prev.p.tilt, pivot: footOf(prev.p) })
     }

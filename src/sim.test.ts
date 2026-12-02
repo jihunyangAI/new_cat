@@ -153,7 +153,7 @@ describe('방 화면의 장면', () => {
         expect(scene.pos.y).toBeLessThan(0.95)
         expect(scene.pos.size).toBeGreaterThan(0.02)
         if (scene.kind === 'still') expect(scene.gait).toBeNull()
-        else expect(['walk', 'run', 'front', 'back', 'up', 'down']).toContain(scene.gait)
+        else expect(['walk', 'run', 'front', 'back', 'runFront', 'runBack', 'up', 'down']).toContain(scene.gait)
         expect(scene.kind === 'still').toBe(!cat.walk)
       }
     })
