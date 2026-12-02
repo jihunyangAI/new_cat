@@ -3,7 +3,7 @@
 // - 같은 기준 자세의 클립끼리는 바로 이어 붙이고, 자세가 바뀌거나 걷기가 끼면 잠깐 겹쳐 바꾼다.
 // - 걷는 동안에는 걷기 클립을 틀어 놓고 화면 위에서 실제로 옮긴다.
 
-import { CLIP_META, RUN_CLIP, WALK_CLIP, clipUrl, pickClip } from './clips'
+import { CLIP_META, GAIT, RUN_CLIP, WALK_CLIP, clipUrl, pickClip } from './clips'
 import { sizeAtY, toRoomX, toRoomY } from './house'
 import { AlphaRenderer, type Layer, type Rect } from './renderer'
 import { ROOMS, type RoomId, type Surface } from './rooms'
@@ -88,8 +88,8 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
       const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
       const a = placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot)
       const b = placePos(dest.room, dest.x, dest.y, dest.spot)
-      // 천천히 출발해서 천천히 멈춘다
-      pos = mix(a, b, ease(f))
+      // 거의 일정한 속도로 걷는다. 출발과 도착만 살짝 느리다 (속도가 크게 변하면 걸음과 어긋난다)
+      pos = mix(a, b, pace(f))
     } else {
       // 방을 지나가는 중: 집 화면의 위치를 이 방의 바닥으로 옮긴다
       const y = toRoomY(viewRoom, w.v)
@@ -105,7 +105,9 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
       }
     }
     const kind = cat.act === 'run' ? 'run' : 'walk'
-    return { key: `${kind}:${cat.since}`, kind, act: null, surface: 'floor', pos, flip: w.left }
+    // 같은 방 안에서는 방 화면에서 실제로 가는 쪽을 본다
+    const left = cat.place.room === dest.room && Math.abs(dest.x - cat.place.x) > 0.02 ? dest.x < cat.place.x : w.left
+    return { key: `${kind}:${cat.since}`, kind, act: null, surface: 'floor', pos, flip: left }
   }
 
   const p = cat.place
@@ -123,6 +125,16 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
 
 function mix(a: Pos, b: Pos, f: number): Pos {
   return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), size: lerp(a.size, b.size, f) }
+}
+
+/** 걷기용: 처음과 끝의 15%만 속도를 올리고 내리고, 가운데는 일정하게 간다 */
+function pace(f: number): number {
+  const t = Math.min(1, Math.max(0, f))
+  const r = 0.15
+  const peak = 1 / (1 - r)
+  if (t < r) return (peak * t * t) / (2 * r)
+  if (t > 1 - r) return 1 - (peak * (1 - t) * (1 - t)) / (2 * r)
+  return peak * (t - r / 2)
 }
 
 /** 천천히 출발해서 천천히 멈춘다 */
@@ -181,7 +193,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     renderer?.invalidate(video)
     setClip(video, clip)
     video.loop = scene.kind !== 'still'
-    video.currentTime = 0
+    // 걷기와 달리기는 반복 클립이라 어디서 이어 틀어도 된다. 되감으면 그 순간 걸음이 끊긴다
+    if (scene.kind === 'still') video.currentTime = 0
+    video.playbackRate = 1
     video.play().catch(() => {})
   }
 
@@ -237,6 +251,27 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     const h = m.h * k
     const cx = p.flip ? 1 - m.centerX : m.centerX
     return { x: p.pos.x * imgW - cx * w, y: p.pos.y * imgH - m.footY * h, w, h }
+  }
+
+  /** 걷는 동안: 화면에서 실제로 옮겨 가는 속도에 맞춰 걸음의 빠르기를 조절한다.
+   *  걸음보다 빨리 옮기면 발이 바닥에서 미끄러지고, 느리게 옮기면 제자리걸음으로 보인다 */
+  let strideFrom: Pos | null = null
+  let strideRate = 1
+  function matchStride(scene: Scene, dt: number) {
+    if (!cur || cur.kind === 'still' || cur.key !== scene.key || dt <= 0) {
+      strideFrom = null
+      return
+    }
+    const now = cur.pos
+    if (strideFrom) {
+      const speed = Math.hypot((now.x - strideFrom.x) * imgW, (now.y - strideFrom.y) * imgH) / dt
+      const natural = GAIT[cur.kind].bodiesPerSec * bodyRect(cur).w
+      const want = Math.min(2.2, Math.max(0.35, speed / Math.max(1, natural)))
+      // 갑자기 바뀌지 않게 조금씩 따라간다
+      strideRate += (want - strideRate) * Math.min(1, dt * 6)
+      if (Math.abs(cur.video.playbackRate - strideRate) > 0.04) cur.video.playbackRate = strideRate
+    }
+    strideFrom = now
   }
 
   /** 클립 안에서 진주의 몸이 차지하는 영역 (방 그림 기준 CSS px) */
@@ -348,6 +383,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
           p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
+      matchStride(scene, dt)
     }
 
     for (const v of allVideos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)

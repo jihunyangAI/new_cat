@@ -1,0 +1,12 @@
+{
+ "walk": {
+  "clip": "walk-loop",
+  "cycle": 0.917,
+  "bodiesPerSec": 0.271
+ },
+ "run": {
+  "clip": "run-loop",
+  "cycle": 1.125,
+  "bodiesPerSec": 1.316
+ }
+}

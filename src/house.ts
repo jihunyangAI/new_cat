@@ -18,6 +18,8 @@ export interface HousePt {
   u: number
   v: number
   room: RoomId
+  /** 벽이나 바닥 속 (계단이 층 사이를 지나는 곳). 이런 점 둘 사이를 지날 때는 보이지 않는다 */
+  inside?: boolean
 }
 
 /** 방 배경에서 바닥이 보이는 높이 범위 (이 범위를 집 그림의 바닥 띠에 옮긴다) */
@@ -65,6 +67,12 @@ const STAIRS: Record<StairKey, [number, number][]> = {
   // 2층 복도 안쪽 계단 → 옥상 바닥
   '1-0': [[748, 586], [748, 500], [745, 470], [745, 296]],
 }
+/** 계단 길에서 벽이나 바닥 속을 지나는 점 (이 점들 사이에서는 진주가 보이지 않는다) */
+const STAIRS_INSIDE: Record<StairKey, number[]> = {
+  '2-1': [],
+  // 복도 안쪽 계단을 다 올라간 뒤 옥상 바닥으로 나오기까지
+  '1-0': [1, 2, 3],
+}
 /** 층마다 계단이 있는 방 */
 const STAIR_ROOM: Record<Row, RoomId> = { 0: 'r9', 1: 'r6', 2: 'r7' }
 
@@ -74,9 +82,10 @@ function stairsBetween(from: number, to: number): HousePt[] {
   for (let f = from; f !== to; f += up ? -1 : 1) {
     const lowerRow = (up ? f : f + 1) as Row
     const upperRow = (lowerRow - 1) as Row
-    const climb = STAIRS[(lowerRow + '-' + upperRow) as StairKey]
+    const key = (lowerRow + '-' + upperRow) as StairKey
+    const climb = STAIRS[key]
     // 계단의 아래쪽 절반은 아래층 방, 위쪽 절반은 위층 방으로 본다
-    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow] }))
+    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow], inside: STAIRS_INSIDE[key].includes(i) }))
     out.push(...(up ? pts : pts.reverse()))
   }
   return out
@@ -101,8 +110,17 @@ export function pathLength(pts: HousePt[]): number {
   return len
 }
 
-/** 길을 따라 d만큼 간 곳. du: 가는 방향 (음수면 왼쪽) */
-export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId } {
+/** i번째 구간(pts[i-1] → pts[i])을 지날 때 바라보는 쪽. 위아래로만 가는 구간에서는
+ *  몸을 돌리지 않고, 이어지는 구간(없으면 지나온 구간)에서 가는 쪽을 그대로 본다 */
+function facing(pts: HousePt[], i: number): number {
+  const turn = (j: number) => pts[j].u - pts[j - 1].u
+  for (let j = i; j < pts.length; j++) if (Math.abs(turn(j)) > 0.004) return turn(j)
+  for (let j = i - 1; j >= 1; j--) if (Math.abs(turn(j)) > 0.004) return turn(j)
+  return 0
+}
+
+/** 길을 따라 d만큼 간 곳. du: 바라보는 쪽 (음수면 왼쪽), hidden: 벽이나 바닥 속을 지나는 중 */
+export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId; hidden: boolean } {
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1]
     const q = pts[i]
@@ -111,12 +129,12 @@ export function along(pts: HousePt[], d: number): { u: number; v: number; du: nu
       const k = len ? d / len : 1
       const u = p.u + (q.u - p.u) * k
       const v = p.v + (q.v - p.v) * k
-      return { u, v, du: q.u - p.u, room: roomAt(u, v, k < 0.5 ? p.room : q.room) }
+      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside }
     }
     d -= len
   }
   const last = pts[pts.length - 1]
-  return { u: last.u, v: last.v, du: 0, room: last.room }
+  return { u: last.u, v: last.v, du: 0, room: last.room, hidden: false }
 }
 
 /** 집 그림 위의 점이 어느 방 칸 안인지.

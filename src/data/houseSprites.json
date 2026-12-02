@@ -1,21 +1,21 @@
 {
  "walk": {
-  "frames": 16,
-  "fps": 14,
-  "w": 161,
+  "frames": 11,
+  "fps": 12.0,
+  "w": 158,
   "h": 128,
-  "footY": 0.9825,
-  "centerX": 0.5294,
-  "bodyW": 0.7712
+  "footY": 0.9868,
+  "centerX": 0.5346,
+  "bodyW": 0.9786
  },
  "run": {
-  "frames": 16,
-  "fps": 18,
+  "frames": 9,
+  "fps": 8.0,
   "w": 159,
   "h": 128,
-  "footY": 0.9864,
-  "centerX": 0.5039,
-  "bodyW": 0.698
+  "footY": 0.9882,
+  "centerX": 0.5016,
+  "bodyW": 0.981
  },
  "sit": {
   "frames": 12,

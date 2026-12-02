@@ -2,6 +2,7 @@
 // 크기와 발 위치 같은 숫자는 data/clipMeta.json에서 온다.
 
 import metaJson from './data/clipMeta.json'
+import gaitJson from './data/gait.json'
 import type { RoomId, Surface } from './rooms'
 import { pickWeighted, type Rng } from './rng'
 import type { StillAct, Toy } from './sim'
@@ -34,8 +35,13 @@ export interface ClipUse {
   scale?: number
 }
 
-export const WALK_CLIP = 'a068-walk'
-export const RUN_CLIP = 'a042-zoomies'
+// 걷기와 달리기: 원본 클립에서 실제로 걷는 구간만 잘라 이어 붙인 반복 클립 (tools/build_gait.py)
+export const WALK_CLIP = gaitJson.walk.clip
+export const RUN_CLIP = gaitJson.run.clip
+
+/** 걸음의 자연스러운 속도: 1초에 몸길이(클립 안에서 진주가 차지하는 폭)의 몇 배를 가는지.
+ *  이보다 빨리 옮기면 발이 바닥에서 미끄러져 보이므로, 옮기는 속도에 맞춰 클립의 빠르기를 조절한다 */
+export const GAIT: Record<'walk' | 'run', { bodiesPerSec: number }> = gaitJson
 
 const FLOORISH: Surface[] = ['floor', 'soft']
 const FLOOR: Surface[] = ['floor']

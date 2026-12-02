@@ -176,6 +176,8 @@ body {
   pointer-events: none;
   will-change: transform;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35));
+  /* 계단으로 층을 넘어갈 때 잠깐 사라졌다 나타난다 */
+  transition: opacity 0.35s;
 }
 
 .house-cat-body {

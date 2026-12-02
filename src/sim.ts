@@ -3,7 +3,7 @@
 // 진주는 상태 값 4개(배부름, 기운, 즐거움, 깨끗함)와 바레인 시각에 따라 스스로 행동을 고른다.
 // 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
-import { along, pathLength, roomDistance, route, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
+import { along, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
 import { ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
@@ -60,10 +60,13 @@ export interface Cat {
 }
 
 /** 속도: 집 그림 한 변을 1로 본 거리 / 초 */
-export const SPEED = { walk: 0.06, run: 0.16 }
+// 걷기 클립의 걸음에서 잰 값에 맞췄다 (tools/build_gait.py). 고양이는 천천히 걷는다:
+// 이보다 빠르면 발이 바닥에서 미끄러져 보인다. 급할 때는 걷는 속도를 올리지 않고 뛴다
+export const SPEED = { walk: 0.022, run: 0.09 }
 
 /** 방 화면에서의 속도: 방 그림 폭을 1로 본 거리 / 초 */
-const ROOM_SPEED = { walk: 0.2, run: 0.5 }
+/** 몸 크기가 0.2(그림 폭 대비)일 때의 값. 멀리 있어 작게 보일수록 화면에서는 느리게 간다 */
+const ROOM_SPEED = { walk: 0.085, run: 0.45 }
 
 const SEC = 1000
 const MIN = 60 * SEC
@@ -228,6 +231,11 @@ function bowlsPlace(): Place {
   return spotPlace('r1', ROOMS.r1.spots[0])
 }
 
+/** 방 화면에서 그 자리에 있을 때의 몸 크기 (그림 폭 대비) */
+function placeSize(p: Place): number {
+  return ROOMS[p.room].spots.find((s) => s.id === p.spot)?.size ?? sizeAtY(p.y)
+}
+
 function surfaceOf(p: Place): Surface {
   return ROOMS[p.room].spots.find((s) => s.id === p.spot)?.surface ?? 'open'
 }
@@ -282,7 +290,10 @@ function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: nu
   let secs = len / (run ? SPEED.run : SPEED.walk)
   // 같은 방 안에서는 방 화면에 보이는 거리로 걷는 시간을 정한다.
   // (집 그림에서는 방 하나가 작아서, 그 거리로 계산하면 방 화면에서 미끄러지듯 순식간에 옮겨 간다)
-  if (sameRoom) secs = Math.max(1.4, roomDistance(base.place, dest) / (run ? ROOM_SPEED.run : ROOM_SPEED.walk))
+  if (sameRoom) {
+    const size = (placeSize(base.place) + placeSize(dest)) / 2
+    secs = Math.max(1.6, roomDistance(base.place, dest) / ((run ? ROOM_SPEED.run : ROOM_SPEED.walk) * (size / 0.2)))
+  }
   return {
     ...base,
     act: run ? 'run' : 'walk',
@@ -436,6 +447,8 @@ export interface Where {
   act: Act
   /** 걷는 방향: 왼쪽으로 가면 true */
   left: boolean
+  /** 벽이나 바닥 속을 지나는 중 (계단으로 층을 넘어갈 때). 집 화면에서 잠깐 안 보인다 */
+  hidden: boolean
 }
 
 /** 지금 이 순간 어디에 있는지 (걷는 중이면 길 위의 한 점) */
@@ -444,10 +457,10 @@ export function whereNow(cat: Cat, now: number): Where {
     const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
     const d = cat.walk.len * f
     const p = along(cat.walk.pts, d)
-    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0 }
+    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
-  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false }
+  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false }
 }
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----

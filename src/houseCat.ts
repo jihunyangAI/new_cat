@@ -2,6 +2,7 @@
 // 그림은 한 줄짜리 스프라이트 (public/assets/house/<이름>.webp, 크기 정보는 data/houseSprites.json).
 
 import spritesJson from './data/houseSprites.json'
+import { GAIT } from './clips'
 import type { Act, Where } from './sim'
 
 type SpriteId = 'walk' | 'run' | 'sit' | 'loaf' | 'sleep' | 'groom' | 'play' | 'window' | 'eat'
@@ -41,8 +42,9 @@ const SPRITE_OF: Record<Act, SpriteId> = {
 
 /** 몸 폭 (집 그림 한 변 대비). 앉은 모습은 앞에서 본 폭이라 걷는 옆모습보다 좁다 */
 const BODY: Record<SpriteId, number> = {
-  walk: 0.057,
-  run: 0.057,
+  // 걷기와 달리기 그림은 꼬리까지 들어간 폭이다
+  walk: 0.07,
+  run: 0.078,
   sit: 0.034,
   groom: 0.034,
   window: 0.034,
@@ -75,6 +77,9 @@ export function createHouseCat(parent: HTMLElement) {
   let saidUntil = 0
   let frame = 0
   let lastFrameAt = 0
+  /** 걸음을 이동 속도에 맞추기 위한 지난 위치 */
+  let lastAt: { u: number; v: number; ts: number } | null = null
+  let pace = 1
 
   /** 매 프레임 부른다. ts: 화면 시각 (ms), side: 집 그림 한 변 (px) */
   function draw(w: Where, ts: number, side: number) {
@@ -90,7 +95,20 @@ export function createHouseCat(parent: HTMLElement) {
       curAct = w.act
       el.dataset.act = w.act
     }
-    if (ts - lastFrameAt > 1000 / info.fps) {
+    // 걷는 그림은 실제로 옮겨 가는 속도에 맞춰 넘긴다 (빨리 넘기면 제자리걸음, 느리면 미끄러진다)
+    if (id === 'walk' || id === 'run') {
+      if (lastAt && ts > lastAt.ts) {
+        const speed = (Math.hypot(w.u - lastAt.u, w.v - lastAt.v) * 1000) / (ts - lastAt.ts)
+        const want = Math.min(1.8, Math.max(0.3, speed / (GAIT[id].bodiesPerSec * BODY[id])))
+        pace += (want - pace) * 0.1
+      }
+      lastAt = { u: w.u, v: w.v, ts }
+    } else {
+      lastAt = null
+      pace = 1
+    }
+    el.style.opacity = w.hidden ? '0' : '1'
+    if (ts - lastFrameAt > 1000 / (info.fps * pace)) {
       lastFrameAt = ts
       frame = (frame + 1) % info.frames
     }

@@ -498,7 +498,7 @@ roomView.addEventListener('pointerdown', (e) => {
   if (mode === 'brush') return
   // 바닥을 누르면 진주를 그리로 부른다
   if (p.fy < 0.58) return
-  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.9, Math.max(0.1, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
+  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.8, Math.max(0.2, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
   cat = r.cat
   if (r.reply === 'asleep') showToast(t('toast.sleeping'), 1400)
   ping.style.left = `${p.x}px`
