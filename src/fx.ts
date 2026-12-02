@@ -100,6 +100,9 @@ export function createFx(canvas: HTMLCanvasElement) {
 
   /** 매 프레임 부른다. body: 진주 몸 영역 (방 그림 기준 CSS px) */
   function draw(body: Rect | null, ts: number) {
+    const idle = !bubbles.length && !drops.length
+    const broken = !!g && 'isContextLost' in g && g.isContextLost()
+    canvas.hidden = idle || broken
     if (!g) return
     const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0
     lastTs = ts

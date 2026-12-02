@@ -103,6 +103,11 @@ export class AlphaRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
   }
 
+  /** 브라우저가 그래픽 자원을 거둬 갔는가 */
+  lost(): boolean {
+    return this.gl.isContextLost()
+  }
+
   setTint(t: [number, number, number]) {
     this.tint = t
   }

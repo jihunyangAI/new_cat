@@ -393,28 +393,57 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     renderer?.setTint(TINT[slot])
   }
 
-  // 브라우저가 그래픽 자원을 거둬 가는 일이 드물게 있다 (메모리 부족, 탭을 오래 뒤에 둠).
-  // 그러면 진주가 안 보이게 되므로, 돌려받는 대로 다시 그릴 준비를 한다
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault()
+  // 브라우저가 그래픽 자원을 거둬 가는 일이 있다 (그래픽 메모리 부족, 그래픽 드라이버 재시작).
+  // 자원을 잃은 캔버스는 하얀 판으로 보여서 방 그림을 덮는다. 잃는 즉시 감추고, 새 캔버스를 만들어 다시 그린다.
+  // 새로 만들지 못하면 간격을 늘려 가며 계속 시도한다. 그동안에도 방 그림과 집 화면은 그대로 보인다.
+  let retryMs = 1000
+  let retryTimer = 0
+
+  function lose() {
+    canvas.style.visibility = 'hidden'
     renderer = null
-  })
-  canvas.addEventListener('webglcontextrestored', () => {
-    try {
-      renderer = new AlphaRenderer(canvas)
-      renderer.resize(imgW, imgH)
-      renderer.setTint(TINT[slotNow])
-    } catch {
-      renderer = null
-    }
+    catRect = null
     for (const p of [cur, prev?.p, pending]) p?.video.pause()
     cur = null
     prev = null
     pending = null
-  })
+    if (shown) {
+      shown = false
+      onClip(null, 'still', null)
+    }
+    if (!retryTimer) retryTimer = window.setTimeout(rebuild, retryMs)
+  }
+
+  function rebuild() {
+    retryTimer = 0
+    const next = document.createElement('canvas')
+    next.className = canvas.className
+    try {
+      const r = new AlphaRenderer(next)
+      r.resize(imgW, imgH)
+      r.setTint(TINT[slotNow])
+      canvas.replaceWith(next)
+      canvas = next
+      watch(next)
+      renderer = r
+    } catch {
+      retryMs = Math.min(30_000, retryMs * 2)
+      retryTimer = window.setTimeout(rebuild, retryMs)
+    }
+  }
+
+  function watch(c: HTMLCanvasElement) {
+    c.addEventListener('webglcontextlost', () => {
+      if (c === canvas) lose()
+    })
+  }
+  watch(canvas)
+  if (!renderer) lose()
 
   /** 매 프레임 부른다. 진주가 이 방에 보이면 그 위치를, 아니면 null을 돌려준다 */
   function draw(cat: Cat, now: number, viewRoom: RoomId, ts: number): Pos | null {
+    // 잃었다는 알림이 늦게 오거나 오지 않는 경우도 있어서 매번 확인한다
+    if (renderer?.lost()) lose()
     if (!renderer) return null
     let scene = sceneFor(cat, now, viewRoom)
     // 걷는 모습(옆, 앞, 뒤)은 새 방향이 잠깐이라도 이어질 때만 바꾼다. 모퉁이에서 한순간 몸을 돌렸다 되돌리지 않게
@@ -522,6 +551,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     }
     if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: prev ? Math.min(1, fadeIn * 2) : fadeIn, flip: cur.flip })
     renderer.draw(layers)
+    // 한동안 잘 그렸으면 다음에 잃었을 때 다시 빨리 시도한다
+    if (cur && ts - cur.started > 10_000) retryMs = 1000
     catRect = cur && scene ? bodyRect(cur) : null
     if (!cur) {
       canvas.dataset.clip = ''
@@ -537,7 +568,6 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     draw,
     resize,
     setSlot,
-    ok: renderer !== null,
     /** 방 그림 위의 점(CSS px)이 진주의 몸 위인가. 영상 테두리의 빈 곳은 뺀다 */
     hit(x: number, y: number): boolean {
       if (!catRect) return false

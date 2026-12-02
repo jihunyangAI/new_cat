@@ -622,7 +622,7 @@ function tick(ts: number) {
     go: (room: RoomId, x: number, y: number, spot?: string) => {
       cat = walkTo(cat, gameNow(), { room, x, y, spot })
       follow = true
-    }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: roomCanvas.dataset.clip, dbg: roomCat.debug() }
+    }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (Math.abs(want - focusY) > 0.002) {

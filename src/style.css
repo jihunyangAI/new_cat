@@ -705,3 +705,7 @@ body {
 .room-front[hidden] {
   display: none;
 }
+
+.room-canvas[hidden] {
+  display: none;
+}
