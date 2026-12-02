@@ -4,7 +4,7 @@ import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
 import { sceneFor } from './roomCat'
 import { route } from './house'
 import { ROOMS, ROOM_IDS } from './rooms'
-import { HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
+import { startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
 
 const HOUR = 3600_000
 
@@ -328,6 +328,35 @@ describe('보는 쪽으로만 간다', () => {
     // 두 가지 걸음이 모두 충분히 나왔는지
     expect(front).toBeGreaterThan(500)
     expect(side).toBeGreaterThan(500)
+  })
+})
+
+describe('우다다', () => {
+  const evening = bahrain(19)
+
+  it('쉬지 않고 여러 방을 이어 달린 뒤 앉는다', () => {
+    let cat = startZoom({ ...initCat(evening, 3), needs: { food: 0.9, energy: 0.9, fun: 0.5, clean: 0.9 } }, evening)
+    const rooms = new Set<string>()
+    let legs = 1
+    let t = evening
+    while (cat.zoom) {
+      const prev = cat
+      expect(cat.act).toBe('run')
+      rooms.add(whereNow(cat, t).room)
+      t += 100
+      cat = advance(cat, t)
+      if (cat.zoom && cat.since !== prev.since) legs++
+    }
+    expect(legs).toBe(5)
+    expect(rooms.size).toBeGreaterThanOrEqual(3)
+    expect(cat.act).toBe('sit')
+  })
+
+  it('지치면 그만두고, 늦은 밤에는 하지 않는다', () => {
+    let cat = startZoom({ ...initCat(evening, 3), needs: { food: 0.9, energy: 0.05, fun: 0.5, clean: 0.9 } }, evening)
+    cat = advance(cat, cat.until)
+    expect(cat.zoom).toBeUndefined()
+    for (let seed = 1; seed <= 10; seed++) watch(advance(initCat(bahrain(0), seed), bahrain(0) + 60_000), bahrain(0) + 60_000, 4, 5, (c) => expect(c.zoom).toBeUndefined())
   })
 })
 

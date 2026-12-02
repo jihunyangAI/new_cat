@@ -62,6 +62,8 @@ export interface Cat {
   bath?: { soap: number; rinse: number }
   /** 자는 동안 쓰다듬은 횟수와 마지막으로 쓰다듬은 시각 (몇 번 이어서 쓰다듬으면 깬다) */
   nudge?: { n: number; at: number }
+  /** 우다다 중: 지금 달리는 것까지 쳐서 남은 구간 수와, 바로 앞에 떠난 방 */
+  zoom?: { left: number; from: RoomId }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
   begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
@@ -318,6 +320,23 @@ function baseOf(p: Place): { x: number; y: number } | undefined {
   return b ? { x: b[0], y: b[1] } : undefined
 }
 
+/** 우다다에서 다음에 달려갈 곳: 주로 같은 층의 다른 방. 방금 떠난 방으로는 되도록 되돌아가지 않는다.
+ *  방을 가로지르는 길 위에서 멈추므로 다음 구간으로 바로 이어 달린다 */
+function zoomDest(here: RoomId, from: RoomId | null, rng: Rng): Place {
+  const others = ROOM_IDS.filter((r) => r !== here)
+  const level = others.filter((r) => ROOMS[r].row === ROOMS[here].row)
+  const pool = level.length === 0 || rng() < 0.1 ? others : level
+  const fresh = pool.filter((r) => r !== from)
+  const room = pickWeighted(rng, fresh.length ? fresh : pool, () => 1)
+  return { room, x: between(rng, 0.25, 0.75), y: WALK_Y }
+}
+
+/** 우다다 한 구간. left: 이 구간까지 쳐서 남은 구간 수. 마지막에는 앉아서 숨을 고른다 */
+function zooming(base: Cat, left: number, from: RoomId | null, rng: Rng): Cat {
+  const dest = zoomDest(base.place.room, from, rng)
+  return { ...going(base, dest, true, 'sit', between(rng, 12, 25) * SEC), zoom: { left, from: base.place.room } }
+}
+
 function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
   const pts = route(base.place, dest, run)
   const len = pathLength(pts)
@@ -393,6 +412,8 @@ function next(cat: Cat, t: number): Cat {
   // 도착: 도착한 자리에서 정해 둔 일을 한다
   if (cat.walk) {
     const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed }
+    // 우다다: 쉬지 않고 다음 방으로 (지치면 그만둔다)
+    if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng)
     let then = cat.walk.then
     let ms = cat.walk.thenFor
     if (then === 'eat') {
@@ -444,12 +465,12 @@ function next(cat: Cat, t: number): Cat {
   }
   if (cat.bowl.water > 0.05 && rng() < 0.05) return going(base, bowlsPlace(), false, 'drink', duration('drink', slot, rng))
 
-  const bored = needs.fun < 0.3 ? 2.5 : 1
   const what = pickWeighted(rng, ['stay', 'spot', 'room', 'zoom'] as const, (w) => {
     if (w === 'stay') return 2
     if (w === 'spot') return 2.5
     if (w === 'room') return 1.6 + e
-    return 1.2 * e * e * bored
+    // 우다다: 저녁과 아침에는 한 시간에 두세 번, 낮에는 한 번쯤, 늦은 밤에는 하지 않는다
+    return slot === 'late' ? 0 : 0.1 + 0.2 * e
   })
   if (what === 'stay') {
     let act = pickAct(surfaceOf(base.place), e, needs, rng)
@@ -457,18 +478,19 @@ function next(cat: Cat, t: number): Cat {
     if (act === cat.act && act !== 'sleep') act = act === 'sit' ? 'groom' : 'sit'
     return doing(base, act, duration(act, slot, rng))
   }
-  let dest: Place
-  let run = false
-  if (what === 'zoom') {
-    // 우다다: 다른 방으로 뛰어간다
-    dest = floorPlace(otherRoom(base.place.room, rng), rng)
-    run = true
-  } else {
-    dest = pickDest(base.place, what === 'room' ? otherRoom(base.place.room, rng) : base.place.room, e, slot, rng)
-    run = what === 'spot' && rng() < 0.15
-  }
+  // 우다다: 방 3~5개를 이어서 달린다
+  if (what === 'zoom') return zooming(base, 3 + Math.floor(rng() * 3), null, rng)
+  const dest = pickDest(base.place, what === 'room' ? otherRoom(base.place.room, rng) : base.place.room, e, slot, rng)
+  const run = what === 'spot' && rng() < 0.15
   const then = pickAct(surfaceOf(dest), e, needs, rng)
   return going(base, dest, run, then, duration(then, slot, rng))
+}
+
+/** 확인용: 지금 바로 우다다를 시작한다 */
+export function startZoom(cat: Cat, now: number): Cat {
+  const rng = rngFrom(cat.seed)
+  const seed = Math.floor(rng() * 0xffffffff)
+  return zooming(fresh(advance(cat, now), now, seed), 5, null, rng)
 }
 
 /** 욕조에서 나온다: 몸을 턴다. 거품을 낸 만큼은 깨끗해진다 */

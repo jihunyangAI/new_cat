@@ -148,7 +148,7 @@ PC와 휴대폰 모두에서 쓸 수 있고, 화면 모양에 따라 두 칸의 
 | 그루밍 | 세수, 첼로 자세 | groom | 그루밍 |
 | 밥 / 물 | eat, drink, lick-lips, empty-bowl | eat | 사료 붓기, 먹기, 마시기 |
 | 걷기 | walk | walk | 발소리 |
-| 우다다 | zoomies | run | 발소리 |
+| 우다다 (방 3~5개를 이어 달림) | zoomies | run | 발소리 |
 | 놀기 | 엉덩이 씰룩, 덮치기, 점프, 레이저, 공, 토끼킥 | play | 깃털, 방울 |
 | 창밖 보기 | 새 보고 채터링, 비행기, 노을 | window | 새, 비행기 |
 | 상자 / 종이봉투 | box, periscope, paper-bag | sit | 종이 |

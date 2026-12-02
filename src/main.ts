@@ -22,6 +22,7 @@ import {
   rinseBath,
   scrubBath,
   startBath,
+  startZoom,
   startToy,
   stopBath,
   stopToy,
@@ -614,6 +615,7 @@ function tick(ts: number) {
   cat = advance(cat, now)
   const w = whereNow(cat, now)
   houseCat.draw(w, ts, houseView.clientWidth)
+  if (cat.zoom) preloadRooms(ROOMS[w.room].row)
   if (follow && w.room !== viewRoom) showRoom(w.room)
   const pos = roomCat.draw(cat, now, viewRoom, ts)
   // 욕조 앞벽은 진주가 욕조 안에 있을 때만 진주를 가린다 (욕조 앞 바닥을 지날 때는 가리면 안 된다)
@@ -633,6 +635,11 @@ function tick(ts: number) {
       const at = gameNow()
       cat = { ...advance(cat, at), act: 'sleep', walk: undefined, since: at, until: at + 30 * 60_000 }
     },
+    // 확인용: 바로 우다다를 시작한다
+    zoom: () => {
+      cat = startZoom(cat, gameNow())
+      follow = true
+    },
     go: (room: RoomId, x: number, y: number, spot?: string) => {
       cat = walkTo(cat, gameNow(), { room, x, y, spot })
       follow = true
@@ -644,6 +651,17 @@ function tick(ts: number) {
     placeRoom()
   }
   if (followBtn.hidden !== follow) followBtn.hidden = follow
+}
+
+/** 우다다 중에는 방이 1~2초마다 바뀐다: 그 층의 방 그림을 미리 받아 둔다 */
+const preloaded = new Set<string>()
+function preloadRooms(row: number) {
+  for (const id of ROOM_IDS) {
+    const src = `/assets/bg/${id}-${slot}.webp`
+    if (ROOMS[id].row !== row || preloaded.has(src)) continue
+    preloaded.add(src)
+    new Image().src = src
+  }
 }
 
 function drawRoom() {
