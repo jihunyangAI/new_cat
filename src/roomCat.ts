@@ -3,8 +3,8 @@
 // - 같은 기준 자세의 클립끼리는 바로 이어 붙이고, 자세가 바뀌거나 걷기가 끼면 잠깐 겹쳐 바꾼다.
 // - 걷는 동안에는 걷기 클립을 틀어 놓고 화면 위에서 실제로 옮긴다.
 
-import { CLIP_META, GAIT, RUN_CLIP, WALK_CLIP, clipUrl, pickClip } from './clips'
-import { sizeAtY, toRoomX, toRoomY } from './house'
+import { CLIP_META, GAIT, clipUrl, pickClip, type Gait } from './clips'
+import { sizeAtY, toRoomX, toRoomY, walkDistance } from './house'
 import { AlphaRenderer, type Layer, type Rect } from './renderer'
 import { ROOMS, type RoomId, type Surface } from './rooms'
 import type { Cat, StillAct, Toy } from './sim'
@@ -36,6 +36,8 @@ interface Scene {
   /** 장면이 바뀌었는지 알아보는 표 */
   key: string
   kind: 'still' | 'walk' | 'run'
+  /** 걷는 모습의 종류 (가만히 있으면 null) */
+  gait: Gait | null
   act: StillAct | null
   toy?: Toy
   surface: Surface
@@ -46,6 +48,7 @@ interface Scene {
 interface Playing {
   key: string
   kind: Scene['kind']
+  gait: Gait | null
   clip: string
   scale: number
   video: HTMLVideoElement
@@ -75,39 +78,92 @@ function lerp(a: number, b: number, f: number) {
   return a + (b - a) * f
 }
 
+/** 걷는 중: t 시각에 이 방 화면의 어디에 있는지. 이 방에 없으면 null */
+function walkPos(cat: Cat, t: number, viewRoom: RoomId): Pos | null {
+  const walk = cat.walk
+  if (!walk) return null
+  const w = whereNow(cat, t)
+  if (w.room !== viewRoom) return null
+  const dest = walk.dest
+  const from = placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot)
+  const to = placePos(dest.room, dest.x, dest.y, dest.spot)
+  if (cat.place.room === dest.room) {
+    // 같은 방 안에서 자리 옮기기: 출발 자리에서 도착 자리로 곧게.
+    // 거의 일정한 속도로 걷는다. 출발과 도착만 살짝 느리다 (속도가 크게 변하면 걸음과 어긋난다)
+    const f = Math.min(1, Math.max(0, (t - cat.since) / (cat.until - cat.since)))
+    return mix(from, to, pace(f))
+  }
+
+  const R = ROOMS[viewRoom]
+  let pos: Pos
+  if (R.stairs && w.stair === R.stairs.key) {
+    // 계단 위: 방 그림에 그려진 계단을 따라 오르내린다
+    pos = alongStairs(R.stairs.pts, (R.stairs.v0 - w.v) / (R.stairs.v0 - R.stairs.v1))
+  } else {
+    // 방을 지나가는 중: 집 화면의 위치를 이 방의 바닥으로 옮긴다
+    const y = toRoomY(viewRoom, w.v)
+    pos = { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y, size: sizeAtY(y) }
+  }
+  // 떠나는 방에서는 있던 자리에서, 도착한 방에서는 갈 자리로 걸어서 잇는다.
+  // (집 그림에서는 침대 위나 창가가 바닥 띠에 눌려 있어서, 그대로 쓰면 자리와 바닥 사이를 순간이동한다)
+  const total = cat.until - cat.since
+  const sinceStart = t - cat.since
+  const toEnd = cat.until - t
+  if (viewRoom === cat.place.room) {
+    const ms = blendMs(from, toFloor(viewRoom, cat.place.x), total)
+    if (sinceStart < ms) pos = mix(from, pos, pace(sinceStart / ms))
+  } else if (viewRoom === dest.room) {
+    const ms = blendMs(toFloor(viewRoom, dest.x), to, total)
+    if (toEnd < ms) pos = mix(pos, to, pace(1 - toEnd / ms))
+  }
+  return pos
+}
+
+/** 방을 가로질러 걷는 높이의 바닥 점 */
+function toFloor(room: RoomId, x: number): Pos {
+  const y = toRoomY(room, ROOMS[room].floor[1])
+  return { x, y, size: sizeAtY(y) }
+}
+
+/** 자리와 걷는 길 사이를 걸어서 잇는 데 쓰는 시간: 멀수록 길게, 그러나 전체 걷는 시간의 절반은 넘지 않게 */
+function blendMs(a: Pos, b: Pos, total: number): number {
+  return Math.min(total * 0.45, Math.max(BLEND_MS, (walkDistance(a, b) / 0.1) * 1000))
+}
+
+/** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳 */
+function alongStairs(pts: { x: number; y: number; size: number }[], t: number): Pos {
+  const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, ((p.y - pts[i].y) * 16) / 9))
+  let d = Math.min(1, Math.max(0, t)) * lens.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < lens.length; i++) {
+    if (d <= lens[i]) return mix(pts[i], pts[i + 1], lens[i] ? d / lens[i] : 1)
+    d -= lens[i]
+  }
+  return pts[pts.length - 1]
+}
+
 /** 시뮬레이션 상태 → 이 방 화면에서 그릴 장면. 진주가 이 방에 없으면 null */
 export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null {
   const w = whereNow(cat, now)
   if (w.room !== viewRoom) return null
 
   if (cat.walk) {
-    const dest = cat.walk.dest
-    let pos: Pos
-    if (cat.place.room === dest.room) {
-      // 같은 방 안에서 자리 옮기기: 출발 자리에서 도착 자리로 곧게
-      const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
-      const a = placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot)
-      const b = placePos(dest.room, dest.x, dest.y, dest.spot)
-      // 거의 일정한 속도로 걷는다. 출발과 도착만 살짝 느리다 (속도가 크게 변하면 걸음과 어긋난다)
-      pos = mix(a, b, pace(f))
-    } else {
-      // 방을 지나가는 중: 집 화면의 위치를 이 방의 바닥으로 옮긴다
-      const y = toRoomY(viewRoom, w.v)
-      pos = { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y, size: sizeAtY(y) }
-      // 떠나는 방에서는 있던 자리에서, 도착한 방에서는 갈 자리로 부드럽게 잇는다.
-      // (집 그림에서는 침대 위나 창가가 바닥 띠에 눌려 있어서, 그대로 쓰면 자리와 바닥 사이를 순간이동한다)
-      const sinceStart = now - cat.since
-      const toEnd = cat.until - now
-      if (viewRoom === cat.place.room && sinceStart < BLEND_MS) {
-        pos = mix(placePos(cat.place.room, cat.place.x, cat.place.y, cat.place.spot), pos, ease(sinceStart / BLEND_MS))
-      } else if (viewRoom === dest.room && toEnd < BLEND_MS) {
-        pos = mix(pos, placePos(dest.room, dest.x, dest.y, dest.spot), ease(1 - toEnd / BLEND_MS))
-      }
-    }
+    const pos = walkPos(cat, now, viewRoom)!
     const kind = cat.act === 'run' ? 'run' : 'walk'
-    // 같은 방 안에서는 방 화면에서 실제로 가는 쪽을 본다
-    const left = cat.place.room === dest.room && Math.abs(dest.x - cat.place.x) > 0.02 ? dest.x < cat.place.x : w.left
-    return { key: `${kind}:${cat.since}`, kind, act: null, surface: 'floor', pos, flip: left }
+    // 조금 뒤의 위치와 견주어 화면에서 어느 쪽으로 가는지 본다: 옆, 앞쪽(화면 아래), 안쪽(화면 위)
+    // 도착 직전의 짧은 자리 맞춤 때문에 몸을 돌리지는 않는다 (끝나기 1.2초 전의 방향을 그대로 본다)
+    const at = Math.max(cat.since, Math.min(now, cat.until - 1200))
+    const soon = walkPos(cat, Math.min(cat.until, at + 400), viewRoom) ?? pos
+    const back = walkPos(cat, Math.max(cat.since, at - 400), viewRoom) ?? pos
+    const dx = soon.x - back.x
+    const dy = ((soon.y - back.y) * 16) / 9
+    let gait: Gait = kind
+    let left = Math.abs(dx) > 0.004 ? dx < 0 : w.left
+    // 걸을 때만 앞모습과 뒷모습이 있다 (달리기는 옆모습뿐). 앞뒤로 뚜렷하게 갈 때만 몸을 돌린다
+    if (kind === 'walk' && Math.abs(dy) > Math.abs(dx) * 1.25 && Math.abs(dy) > 0.03) {
+      gait = dy > 0 ? 'front' : 'back'
+      left = false
+    }
+    return { key: `${gait}:${cat.since}`, kind, gait, act: null, surface: 'floor', pos, flip: left }
   }
 
   const p = cat.place
@@ -115,6 +171,7 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
   return {
     key: `still:${cat.since}:${cat.act}`,
     kind: 'still',
+    gait: null,
     act: cat.act as StillAct,
     toy: cat.toy,
     surface: spot?.surface ?? 'floor',
@@ -137,12 +194,6 @@ function pace(f: number): number {
   return peak * (t - r / 2)
 }
 
-/** 천천히 출발해서 천천히 멈춘다 */
-function ease(f: number): number {
-  const t = Math.min(1, Math.max(0, f))
-  return t * t * (3 - 2 * t)
-}
-
 function placePos(room: RoomId, x: number, y: number, spotId?: string): Pos {
   const spot = ROOMS[room].spots.find((s) => s.id === spotId)
   return { x, y, size: spot?.size ?? sizeAtY(y) }
@@ -157,14 +208,15 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   }
   const videos = [makeVideo(videoHolder), makeVideo(videoHolder), makeVideo(videoHolder)]
   // 걷기와 달리기 영상은 늘 준비해 둔다. 움직이기 시작하는 순간 바로 나와야 미끄러져 보이지 않는다
-  const moveVideo = { walk: makeVideo(videoHolder), run: makeVideo(videoHolder) }
-  for (const [kind, clip] of [['walk', WALK_CLIP], ['run', RUN_CLIP]] as const) {
-    const v = moveVideo[kind]
-    v.dataset.clip = clip
-    v.src = clipUrl(clip)
+  const moveVideo = {} as Record<Gait, HTMLVideoElement>
+  for (const gait of Object.keys(GAIT) as Gait[]) {
+    const v = makeVideo(videoHolder)
+    v.dataset.clip = GAIT[gait].clip
+    v.src = clipUrl(GAIT[gait].clip)
     v.loop = true
+    moveVideo[gait] = v
   }
-  const allVideos = [...videos, moveVideo.walk, moveVideo.run]
+  const allVideos = [...videos, ...Object.values(moveVideo)]
   /** 걸어가서 할 일의 클립을 미리 골라 받아 둔 것 */
   let prepared: { key: string; clip: string; scale: number; video: HTMLVideoElement } | null = null
 
@@ -188,8 +240,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
 
   function load(scene: Scene, clip: string, scale: number, ready?: HTMLVideoElement) {
     if (pending) pending.video.pause()
-    const video = ready ?? (scene.kind === 'still' ? freeVideo() : moveVideo[scene.kind])
-    pending = { key: scene.key, kind: scene.kind, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0 }
+    const video = ready ?? (scene.gait ? moveVideo[scene.gait] : freeVideo())
+    pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0 }
     renderer?.invalidate(video)
     setClip(video, clip)
     video.loop = scene.kind !== 'still'
@@ -228,7 +280,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       const nextUse = pickClip(scene.act!, currentRoom, scene.surface, use.id, Math.random, scene.toy)
       if (nextUse.id !== use.id) fetch(clipUrl(nextUse.id)).catch(() => {})
     } else {
-      load(scene, scene.kind === 'run' ? RUN_CLIP : WALK_CLIP, 1)
+      load(scene, GAIT[scene.gait!].clip, 1)
     }
   }
 
@@ -258,14 +310,16 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let strideFrom: Pos | null = null
   let strideRate = 1
   function matchStride(scene: Scene, dt: number) {
-    if (!cur || cur.kind === 'still' || cur.key !== scene.key || dt <= 0) {
+    if (!cur || !cur.gait || cur.key !== scene.key || dt <= 0) {
       strideFrom = null
       return
     }
     const now = cur.pos
     if (strideFrom) {
       const speed = Math.hypot((now.x - strideFrom.x) * imgW, (now.y - strideFrom.y) * imgH) / dt
-      const natural = GAIT[cur.kind].bodiesPerSec * bodyRect(cur).w
+      const g = GAIT[cur.gait]
+      const body = bodyRect(cur)
+      const natural = g.perSec * (g.along === 'w' ? body.w : body.h)
       const want = Math.min(2.2, Math.max(0.35, speed / Math.max(1, natural)))
       // 갑자기 바뀌지 않게 조금씩 따라간다
       strideRate += (want - strideRate) * Math.min(1, dt * 6)
@@ -291,6 +345,8 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let catRect: Rect | null = null
   let shown = false
   let lastTs = 0
+  let gaitWant: Gait | null = null
+  let gaitWantAt = 0
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
   function resize(w: number, h: number) {
@@ -328,14 +384,26 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   /** 매 프레임 부른다. 진주가 이 방에 보이면 그 위치를, 아니면 null을 돌려준다 */
   function draw(cat: Cat, now: number, viewRoom: RoomId, ts: number): Pos | null {
     if (!renderer) return null
-    const scene = sceneFor(cat, now, viewRoom)
+    let scene = sceneFor(cat, now, viewRoom)
+    // 걷는 모습(옆, 앞, 뒤)은 새 방향이 잠깐이라도 이어질 때만 바꾼다. 모퉁이에서 한순간 몸을 돌렸다 되돌리지 않게
+    if (scene?.gait && cur?.gait && scene.gait !== cur.gait && viewRoom === currentRoom) {
+      if (gaitWant !== scene.gait) {
+        gaitWant = scene.gait
+        gaitWantAt = ts
+      }
+      if (ts - gaitWantAt < 350) scene = { ...scene, gait: cur.gait, key: `${cur.gait}:${cat.since}`, flip: cur.flip }
+    } else {
+      gaitWant = null
+    }
+    // 계단 위에서는 계단 길을 그대로 따른다 (깊이를 천천히 따라가게 하면 계단에서 벗어난다)
+    const onStairs = !!cat.walk && !!ROOMS[viewRoom].stairs && whereNow(cat, now).stair === ROOMS[viewRoom].stairs!.key
     const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0
     lastTs = ts
     const viewChanged = viewRoom !== currentRoom
     if (viewChanged) {
       currentRoom = viewRoom
       // 진주를 따라 옆방으로 넘어온 것이면 걷던 모습 그대로 이어 간다. 아니면 앞 방의 진주를 바로 지운다
-      const walkingOn = !!scene && !!cur && cur.kind !== 'still' && cur.kind === scene.kind
+      const walkingOn = !!scene && !!cur && cur.gait !== null && cur.gait === scene.gait
       if (!walkingOn) {
         for (const p of [cur, prev?.p, pending]) p?.video.pause()
         cur = null
@@ -345,7 +413,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     }
     if (cat.walk) prepare(cat)
     // 걷는 중에 목적지가 바뀌어도 (부르기, 밥 주기) 걷던 모습은 그대로 이어 간다
-    if (scene && cur && !pending && cur.kind !== 'still' && cur.kind === scene.kind) cur.key = scene.key
+    if (scene && cur && !pending && cur.gait !== null && cur.gait === scene.gait) cur.key = scene.key
 
     if (!scene) {
       // 진주가 이 방에 없다: 있던 진주는 서서히 사라진다
@@ -370,7 +438,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
         if (p && p.key === scene.key) {
           // 걷는 동안 앞뒤(깊이)로는 천천히 움직인다. 계단을 다 내려온 순간처럼
           // 집 그림에서는 몇 픽셀인 높이 차이가 방 화면에서는 바닥 끝에서 끝이라, 그대로 쓰면 휙 튄다
-          const glide = p === cur && p.kind !== 'still' && !viewChanged
+          const glide = p === cur && p.kind !== 'still' && !viewChanged && !onStairs
           const maxDy = 0.22 * dt
           const maxDs = 0.1 * dt
           p.pos = glide

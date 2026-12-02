@@ -3,7 +3,7 @@
 // 진주는 상태 값 4개(배부름, 기운, 즐거움, 깨끗함)와 바레인 시각에 따라 스스로 행동을 고른다.
 // 값이 바닥나도 나쁜 일은 없다. 그 욕구를 더 자주 표현할 뿐이다.
 
-import { along, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, type HousePt, type Place } from './house'
+import { along, pathLength, roomDistance, route, sizeAtY, toHouse, toRoomX, toRoomY, walkDistance, type HousePt, type Place, type StairKey } from './house'
 import { ROOMS, ROOM_IDS, type RoomId, type Spot } from './rooms'
 import { between, pickWeighted, rngFrom, type Rng } from './rng'
 import { bahrainClock, lightSlot, type LightSlot } from './time'
@@ -292,7 +292,7 @@ function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: nu
   // (집 그림에서는 방 하나가 작아서, 그 거리로 계산하면 방 화면에서 미끄러지듯 순식간에 옮겨 간다)
   if (sameRoom) {
     const size = (placeSize(base.place) + placeSize(dest)) / 2
-    secs = Math.max(1.6, roomDistance(base.place, dest) / ((run ? ROOM_SPEED.run : ROOM_SPEED.walk) * (size / 0.2)))
+    secs = Math.max(1.6, walkDistance(base.place, dest) / ((run ? ROOM_SPEED.run : ROOM_SPEED.walk) * (size / 0.2)))
   }
   return {
     ...base,
@@ -449,6 +449,10 @@ export interface Where {
   left: boolean
   /** 벽이나 바닥 속을 지나는 중 (계단으로 층을 넘어갈 때). 집 화면에서 잠깐 안 보인다 */
   hidden: boolean
+  /** 계단을 오르는 중(-1), 내려오는 중(1), 계단이 아님(0). 계단은 화면 안쪽으로 올라가므로 오를 때는 뒷모습이 보인다 */
+  climb: -1 | 0 | 1
+  /** 지금 지나는 계단 (계단이 아니면 null) */
+  stair: StairKey | null
 }
 
 /** 지금 이 순간 어디에 있는지 (걷는 중이면 길 위의 한 점) */
@@ -457,10 +461,10 @@ export function whereNow(cat: Cat, now: number): Where {
     const f = Math.min(1, Math.max(0, (now - cat.since) / (cat.until - cat.since)))
     const d = cat.walk.len * f
     const p = along(cat.walk.pts, d)
-    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden }
+    return { u: p.u, v: p.v, room: p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair }
   }
   const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
-  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false }
+  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null }
 }
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----
@@ -595,6 +599,12 @@ export function stopBath(cat: Cat, now: number): Cat {
   if (cat.walk?.then === 'bath') return doing(fresh(cat, now), 'sit', 6 * SEC)
   if (cat.act !== 'bath') return cat
   return leaveBath(cat, now, cat.seed)
+}
+
+/** 확인용: 지금 하던 일을 그만두고 그 자리로 걸어간다 (부르기와 달리 늘 가고, 늘 걷는다) */
+export function walkTo(cat: Cat, now: number, place: Place): Cat {
+  cat = advance(cat, now)
+  return going(fresh(cat, now), place, false, 'sit', 20 * SEC)
 }
 
 /** 저장해 둔 상태를 읽는다. 형식이 맞지 않으면 null */

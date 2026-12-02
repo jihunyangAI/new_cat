@@ -79,5 +79,23 @@
   "footY": 0.9855,
   "centerX": 0.5158,
   "bodyW": 0.9429
+ },
+ "front": {
+  "frames": 10,
+  "fps": 11.43,
+  "w": 67,
+  "h": 128,
+  "footY": 0.991,
+  "centerX": 0.5001,
+  "bodyW": 0.9656
+ },
+ "back": {
+  "frames": 12,
+  "fps": 8.47,
+  "w": 68,
+  "h": 128,
+  "footY": 0.989,
+  "centerX": 0.4999,
+  "bodyW": 0.9585
  }
 }

@@ -29,10 +29,23 @@ W, H2 = 768, 2048
 H = H2 // 2
 FPS = 24
 
-# 이름: (원본 클립, 주기 시작 프레임, 주기 길이, 반복 횟수, 발이 밀리는 속도 px/프레임, 집 화면 그림 장수)
+packed = root / 'assets-raw/clips/packed'
+
+# 옆모습 걷기에서 잰 값: 한 걸음 묶음(22프레임)에 발이 136px 밀린다. 그때 진주의 키(꼬리 끝~발)는 442px.
+# 앞모습과 뒷모습은 발이 밀리는 것을 잴 수 없어서, 같은 걸음이라고 보고 키에 비례해 계산한다.
+SIDE_HEIGHT = 442
+STEP_PER_HEIGHT = 136 / SIDE_HEIGHT
+# 화면 안쪽이나 앞쪽으로 걸을 때는 같은 거리도 화면에서는 짧게 보인다 (원근)
+DEPTH = 0.6
+
+# 이름: 원본, 주기 시작 프레임, 주기 길이, 반복 횟수, 속도(px/초, 클립 기준), 속도를 재는 방향, 집 화면 그림 장수
+#  - src가 public/assets/clips의 클립 이름이면 그 클립의 크기 정보를 물려받고,
+#    assets-raw/clips/packed의 새 클립이면 크기 정보를 새로 만든다 (steps: 한 주기에 든 걸음 묶음 수)
 GAITS = {
-    'walk': ('a068-walk', 27, 22, 6, 6.2, 11),
-    'run': ('a042-zoomies', 32, 27, 5, 34.0, 9),
+    'walk': dict(src='a068-walk', start=27, length=22, repeats=6, speed=6.2 * FPS, along='w', cells=11),
+    'run': dict(src='a042-zoomies', start=32, length=27, repeats=5, speed=34.0 * FPS, along='w', cells=9),
+    'front': dict(new='walk-front', start=40, length=21, repeats=6, steps=1, along='h', cells=10),
+    'back': dict(new='walk-back', start=31, length=34, repeats=4, steps=2, along='h', cells=12),
 }
 SEAM = 2  # 이음매에서 겹쳐 섞는 프레임 수
 
@@ -74,6 +87,31 @@ def shift(frame: np.ndarray, dx: int, dy: int) -> np.ndarray:
     return np.concatenate([top, bottom])
 
 
+def open_leg_gaps(src: np.ndarray) -> np.ndarray:
+    """앞모습과 뒷모습에서 다리 사이로 보이는 흰 배경을 투명하게 되돌린다.
+    변환기(matte.py)는 몸 안의 밝은 곳(눈, 혀)을 불투명하게 메우는데, 다리와 바닥 그림자로 둘러싸인
+    다리 사이도 같이 메워져 흰 조각으로 남는다. 검은 고양이라 몸 아래쪽 절반에는 밝은 곳이 없으므로,
+    거기서 밝은 곳은 모두 배경이다."""
+    out = src.copy()
+    for f in out:
+        color, alpha = f[:H], f[H:]
+        rows = np.where((alpha[..., 0] > 128).any(axis=1))[0]
+        if not len(rows):
+            continue
+        mid = int(rows[0] + (rows[-1] - rows[0]) * 0.5)
+        bright = color[mid:].min(axis=2) > 90
+        # 가장자리의 반쯤 밝은 테두리까지 함께 지운다
+        grow = bright.copy()
+        grow[1:] |= bright[:-1]
+        grow[:-1] |= bright[1:]
+        grow[:, 1:] |= bright[:, :-1]
+        grow[:, :-1] |= bright[:, 1:]
+        alpha[mid:][bright] = 0
+        color[mid:][grow & (color[mid:].min(axis=2) > 40)] = 0
+        alpha[mid:][grow & (alpha[mid:][..., 0] > 0) & (color[mid:].max(axis=2) == 0) & bright] = 0
+    return out
+
+
 def one_cycle(src: np.ndarray, start: int, length: int) -> np.ndarray:
     """한 주기. 제자리걸음이라도 한 주기 동안 몸이 몇 픽셀 밀리므로, 그만큼을 주기 전체에 나눠 되돌려서
     끝이 처음과 같은 자리에서 끝나게 한다. 그 뒤 끝의 몇 프레임을 주기 시작 직전 프레임과 섞는다."""
@@ -93,8 +131,12 @@ meta = json.load(open(root / 'src/data/clipMeta.json'))
 sprites = json.load(open(root / 'src/data/houseSprites.json'))
 gait = {}
 
-for name, (cid, start, length, repeats, slide, cells_n) in GAITS.items():
-    src = read_frames(clips / f'{cid}.mp4')
+for name, g in GAITS.items():
+    start, length, repeats, cells_n = g['start'], g['length'], g['repeats'], g['cells']
+    is_new = 'new' in g
+    src = read_frames((packed / f"{g['new']}.mp4") if is_new else (clips / f"{g['src']}.mp4"))
+    if is_new:
+        src = open_leg_gaps(src)
     cyc = one_cycle(src, start, length)
     out_id = f'{name}-loop'
     write_clip(clips / f'{out_id}.mp4', np.concatenate([cyc] * repeats))
@@ -105,17 +147,34 @@ for name, (cid, start, length, repeats, slide, cells_n) in GAITS.items():
     xs = np.where(solid.any(axis=0))[0]
     ys = np.where(solid.any(axis=1))[0]
     union = [int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1]
-    m = dict(meta[cid])
-    # catArea와 footY는 원본 그대로 둔다 (다른 클립과 이어질 때 몸 크기와 발 높이가 달라지지 않게)
+    body_w, body_h = union[2] - union[0], union[3] - union[1]
+    # 프레임마다의 키와 발 높이 (한 주기 전체의 범위는 꼬리와 내딛는 발 때문에 실제 키보다 크게 나온다)
+    tops = [np.where((a > 0.5).any(axis=1))[0] for a in alpha]
+    tall = float(np.median([t[-1] - t[0] + 1 for t in tops]))
+    foot = float(np.median([t[-1] + 1 for t in tops]))
+    if is_new:
+        # 크기 정보를 새로 만든다. 옆모습 걷기와 키가 같게 보이도록 넓이 값을 정한다
+        # (화면에서의 크기는 "넓이의 제곱근"으로 맞추는데, 앞모습은 옆모습보다 넓이가 작아서 그대로 두면 너무 크게 나온다)
+        m = dict(w=W, h=H, fps=float(FPS), pose=name, loopIoU=1.0,
+                 centerX=round((union[0] + union[2]) / 2 / W, 4), footY=round(foot / H, 4),
+                 catArea=int(meta['a068-walk']['catArea'] * (tall / SIDE_HEIGHT) ** 2))
+        speed = STEP_PER_HEIGHT * tall * g['steps'] / (length / FPS)
+    else:
+        # catArea와 footY는 원본 그대로 둔다 (다른 클립과 이어질 때 몸 크기와 발 높이가 달라지지 않게)
+        m = dict(meta[g['src']])
+        speed = g['speed']
     m.update(frames=length * repeats, duration=round(length * repeats / FPS, 3), union=union, box=union)
     meta[out_id] = m
-    body_px = union[2] - union[0]
+    body_px = body_w
+    depth = g['along'] == 'h'
     gait[name] = {
         'clip': out_id,
         # 한 걸음 주기 (초)
         'cycle': round(length / FPS, 3),
-        # 자연스러운 속도: 1초에 몸길이(클립 안의 몸 폭)의 몇 배를 가는지
-        'bodiesPerSec': round(slide * FPS / body_px, 3),
+        # 자연스러운 속도를 재는 기준: w = 몸 폭 (옆으로 걸을 때), h = 몸 높이 (앞뒤로 걸을 때)
+        'along': g['along'],
+        # 1초에 그 기준 길이의 몇 배를 화면에서 가는지
+        'perSec': round(speed * (DEPTH if depth else 1) / (body_h if depth else body_w), 3),
     }
 
     # 집 화면용 작은 그림: 한 주기에서 고르게 뽑는다

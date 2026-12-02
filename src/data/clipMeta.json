@@ -1966,5 +1966,53 @@
   "catArea": 100337,
   "loopIoU": 0.998,
   "pose": "p02"
+ },
+ "front-loop": {
+  "w": 768,
+  "h": 1024,
+  "fps": 24.0,
+  "pose": "front",
+  "loopIoU": 1.0,
+  "centerX": 0.5007,
+  "footY": 0.8818,
+  "catArea": 209421,
+  "frames": 126,
+  "duration": 5.25,
+  "union": [
+   216,
+   254,
+   553,
+   912
+  ],
+  "box": [
+   216,
+   254,
+   553,
+   912
+  ]
+ },
+ "back-loop": {
+  "w": 768,
+  "h": 1024,
+  "fps": 24.0,
+  "pose": "back",
+  "loopIoU": 1.0,
+  "centerX": 0.4902,
+  "footY": 0.8555,
+  "catArea": 139752,
+  "frames": 136,
+  "duration": 5.667,
+  "union": [
+   238,
+   347,
+   515,
+   880
+  ],
+  "box": [
+   238,
+   347,
+   515,
+   880
+  ]
  }
 }

@@ -146,11 +146,16 @@ describe('방 화면의 장면', () => {
         expect(scene !== null, `${id} at ${t}`).toBe(id === w.room)
         if (!scene) continue
         shown++
-        expect(scene.pos.x).toBeGreaterThanOrEqual(0)
+        // 계단을 다 올라가면 그림 위쪽이나 왼쪽 밖으로 나간다
+        expect(scene.pos.x).toBeGreaterThanOrEqual(-0.1)
         expect(scene.pos.x).toBeLessThanOrEqual(1)
-        expect(scene.pos.y).toBeGreaterThan(0.3)
+        expect(scene.pos.y).toBeGreaterThanOrEqual(0)
         expect(scene.pos.y).toBeLessThan(0.95)
-        expect(scene.pos.size).toBeGreaterThan(0.05)
+        expect(scene.pos.size).toBeGreaterThan(0.02)
+        if (scene.kind === 'still') expect(scene.gait).toBeNull()
+        else expect(['walk', 'run', 'front', 'back']).toContain(scene.gait)
+        // 달릴 때는 옆모습뿐이다
+        if (scene.kind === 'run') expect(scene.gait).toBe('run')
         expect(scene.kind === 'still').toBe(!cat.walk)
       }
     })

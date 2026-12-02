@@ -25,6 +25,7 @@ import {
   stopBath,
   stopToy,
   tubPlace,
+  walkTo,
   whereNow,
   type Cat,
   type Needs,
@@ -596,7 +597,12 @@ function tick(ts: number) {
   drawBath()
   fx.draw(roomCat.body(), ts)
   // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
-  if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = { act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: roomCanvas.dataset.clip, dbg: roomCat.debug() }
+  if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = {
+    // 확인용: 진주를 그 방의 그 자리로 걸어가게 한다
+    go: (room: RoomId, x: number, y: number) => {
+      cat = walkTo(cat, gameNow(), { room, x, y })
+      follow = true
+    }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: roomCanvas.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (Math.abs(want - focusY) > 0.002) {

@@ -5,7 +5,7 @@ import spritesJson from './data/houseSprites.json'
 import { GAIT } from './clips'
 import type { Act, Where } from './sim'
 
-type SpriteId = 'walk' | 'run' | 'sit' | 'loaf' | 'sleep' | 'groom' | 'play' | 'window' | 'eat'
+type SpriteId = 'walk' | 'run' | 'front' | 'back' | 'sit' | 'loaf' | 'sleep' | 'groom' | 'play' | 'window' | 'eat'
 
 interface SpriteInfo {
   frames: number
@@ -45,6 +45,9 @@ const BODY: Record<SpriteId, number> = {
   // 걷기와 달리기 그림은 꼬리까지 들어간 폭이다
   walk: 0.07,
   run: 0.078,
+  // 앞모습과 뒷모습은 옆모습과 키가 같게
+  front: 0.033,
+  back: 0.0325,
   sit: 0.034,
   groom: 0.034,
   window: 0.034,
@@ -83,7 +86,8 @@ export function createHouseCat(parent: HTMLElement) {
 
   /** 매 프레임 부른다. ts: 화면 시각 (ms), side: 집 그림 한 변 (px) */
   function draw(w: Where, ts: number, side: number) {
-    const id = SPRITE_OF[w.act]
+    // 계단은 화면 안쪽으로 올라간다: 오를 때는 뒷모습, 내려올 때는 앞모습
+    const id: SpriteId = w.act === 'walk' && w.climb !== 0 ? (w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
     const info = SPRITES[id]
     if (cur !== id) {
       cur = id
@@ -99,7 +103,7 @@ export function createHouseCat(parent: HTMLElement) {
     if (id === 'walk' || id === 'run') {
       if (lastAt && ts > lastAt.ts) {
         const speed = (Math.hypot(w.u - lastAt.u, w.v - lastAt.v) * 1000) / (ts - lastAt.ts)
-        const want = Math.min(1.8, Math.max(0.3, speed / (GAIT[id].bodiesPerSec * BODY[id])))
+        const want = Math.min(1.8, Math.max(0.3, speed / (GAIT[id].perSec * BODY[id])))
         pace += (want - pace) * 0.1
       }
       lastAt = { u: w.u, v: w.v, ts }
@@ -118,7 +122,7 @@ export function createHouseCat(parent: HTMLElement) {
     body.style.height = `${height}px`
     body.style.backgroundSize = `${width * info.frames}px ${height}px`
     body.style.backgroundPosition = `${-frame * width}px 0`
-    body.style.transform = w.left ? 'scaleX(-1)' : ''
+    body.style.transform = w.left && id !== 'front' && id !== 'back' ? 'scaleX(-1)' : ''
     el.style.transform = `translate(${w.u * side - info.centerX * width}px, ${w.v * side - info.footY * height}px)`
     el.dataset.room = w.room
     const text = ts < saidUntil ? said : (curAct && BUBBLE[curAct]) || ''

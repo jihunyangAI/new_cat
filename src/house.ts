@@ -18,6 +18,8 @@ export interface HousePt {
   u: number
   v: number
   room: RoomId
+  /** 계단 위의 점이면 어느 계단인지 */
+  stair?: StairKey
   /** 벽이나 바닥 속 (계단이 층 사이를 지나는 곳). 이런 점 둘 사이를 지날 때는 보이지 않는다 */
   inside?: boolean
 }
@@ -57,7 +59,7 @@ export function sizeAtY(y: number): number {
   return Math.max(0.07, 0.115 + (y - 0.6) * 0.45)
 }
 
-type StairKey = '2-1' | '1-0'
+export type StairKey = '2-1' | '1-0'
 type Row = 0 | 1 | 2
 
 /** 계단 길 (아래층 → 위층 순서). 1024 기준 픽셀 측정값 */
@@ -85,7 +87,7 @@ function stairsBetween(from: number, to: number): HousePt[] {
     const key = (lowerRow + '-' + upperRow) as StairKey
     const climb = STAIRS[key]
     // 계단의 아래쪽 절반은 아래층 방, 위쪽 절반은 위층 방으로 본다
-    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow], inside: STAIRS_INSIDE[key].includes(i) }))
+    const pts = climb.map(([px, py], i): HousePt => ({ u: px / 1024, v: py / 1024, room: STAIR_ROOM[i < climb.length / 2 ? lowerRow : upperRow], stair: key, inside: STAIRS_INSIDE[key].includes(i) }))
     out.push(...(up ? pts : pts.reverse()))
   }
   return out
@@ -120,7 +122,7 @@ function facing(pts: HousePt[], i: number): number {
 }
 
 /** 길을 따라 d만큼 간 곳. du: 바라보는 쪽 (음수면 왼쪽), hidden: 벽이나 바닥 속을 지나는 중 */
-export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId; hidden: boolean } {
+export function along(pts: HousePt[], d: number): { u: number; v: number; du: number; room: RoomId; hidden: boolean; climb: -1 | 0 | 1; stair: StairKey | null } {
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1]
     const q = pts[i]
@@ -129,12 +131,15 @@ export function along(pts: HousePt[], d: number): { u: number; v: number; du: nu
       const k = len ? d / len : 1
       const u = p.u + (q.u - p.u) * k
       const v = p.v + (q.v - p.v) * k
-      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside }
+      // 계단 구간이면 올라가는 중(-1)인지 내려가는 중(1)인지
+      const stair = p.stair && p.stair === q.stair ? p.stair : null
+      const climb = stair ? (q.v < p.v ? -1 : 1) : 0
+      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside, climb, stair }
     }
     d -= len
   }
   const last = pts[pts.length - 1]
-  return { u: last.u, v: last.v, du: 0, room: last.room, hidden: false }
+  return { u: last.u, v: last.v, du: 0, room: last.room, hidden: false, climb: 0, stair: null }
 }
 
 /** 집 그림 위의 점이 어느 방 칸 안인지.
@@ -154,6 +159,14 @@ export function roomAt(u: number, v: number, fallback: RoomId): RoomId {
   }
   // 벽 두께보다 멀리 떨어져 있으면 집 밖이나 계단 통로다
   return best !== null && bestGap < 0.03 ? best : fallback
+}
+
+/** 화면 안쪽이나 앞쪽으로 걸을 때는 같은 거리도 화면에서는 짧게 보인다 (원근). tools/build_gait.py의 DEPTH와 같은 값 */
+export const DEPTH = 0.6
+
+/** 방 화면에서 걸어갈 거리: 앞뒤로 가는 만큼은 원근만큼 더 멀다고 본다 (그만큼 오래 걸린다) */
+export function walkDistance(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.hypot(b.x - a.x, ((b.y - a.y) * 16) / 9 / DEPTH)
 }
 
 /** 방 화면에서 두 점 사이의 거리 (방 그림 폭을 1로 본 길이). 그림은 세로 9:16 */

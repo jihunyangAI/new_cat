@@ -2,11 +2,25 @@
  "walk": {
   "clip": "walk-loop",
   "cycle": 0.917,
-  "bodiesPerSec": 0.271
+  "along": "w",
+  "perSec": 0.271
  },
  "run": {
   "clip": "run-loop",
   "cycle": 1.125,
-  "bodiesPerSec": 1.316
+  "along": "w",
+  "perSec": 1.316
+ },
+ "front": {
+  "clip": "front-loop",
+  "cycle": 0.875,
+  "along": "h",
+  "perSec": 0.205
+ },
+ "back": {
+  "clip": "back-loop",
+  "cycle": 1.417,
+  "along": "h",
+  "perSec": 0.255
  }
 }
