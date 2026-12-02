@@ -68,25 +68,25 @@ type Row = 0 | 1 | 2
 const STAIRS: Record<StairKey, [number, number][]> = {
   // 1층 계단 방 바닥 → 층계참 → 층계참 왼쪽 (난간 뒤) → 윗계단 첫 단 → 그림 왼쪽 위 → (천장 속) → 2층 복도 바닥
   '2-1': [[717, 872], [735, 757], [690, 753], [671, 728], [632, 676], [634, 604], [640, 586]],
-  // 2층 복도 안쪽 계단 → 옥상 바닥
-  '1-0': [[726, 586], [726, 500], [726, 470], [726, 296]],
+  // 2층 복도 앞 → 복도 끝 계단 아래 → 첫 단 → 계단 위 → (천장 속) → 옥상 바닥
+  '1-0': [[726, 586], [732, 501], [732, 489], [729, 398], [726, 296]],
 }
 /** 계단 길에서 벽이나 바닥 속을 지나는 점 (이 점들 사이에서는 진주가 보이지 않는다) */
 const STAIRS_INSIDE: Record<StairKey, number[]> = {
   '2-1': [4, 5, 6],
   // 복도 안쪽 계단을 다 올라간 뒤 옥상 바닥으로 나오기까지
-  '1-0': [1, 2, 3],
+  '1-0': [3, 4],
 }
 /** 계단은 바닥보다 천천히 간다 (한 단씩 디딘다). 같은 거리를 몇 배 길게 치는지 */
 // 값은 한 단을 오르는 시간이 걷기 클립의 걸음 속도와 맞게 정했다 (한 단에 1초쯤)
-const STAIR_SLOW: Record<StairKey, number> = { '2-1': 2.5, '1-0': 2.5 }
+const STAIR_SLOW: Record<StairKey, number> = { '2-1': 2.5, '1-0': 3 }
 /** 뛰어가는 길에서 계단을 몇 배 더 길게 치는지: 달리기는 걷기의 4배 빠르므로 계단에서는 걷기보다 조금 빠른 정도가 된다 */
 const RUN_BRAKE = 3.2
 
 /** 길 한 구간의 길이 (계단은 STAIR_SLOW만큼 길게 친다) */
 function segLength(p: HousePt, q: HousePt): number {
   // 천장 속을 지나는 구간은 얼른 지나간다 (집 화면에서 오래 사라져 있지 않게)
-  if (p.stair === '2-1' && q.stair === '2-1' && p.inside && q.inside) return Math.hypot(q.u - p.u, q.v - p.v) * 0.3 * (p.brake ?? 1)
+  if (p.stair && p.stair === q.stair && p.inside && q.inside) return Math.hypot(q.u - p.u, q.v - p.v) * 0.3 * (p.brake ?? 1)
   const slow = p.stair && p.stair === q.stair ? STAIR_SLOW[p.stair] * (p.brake ?? 1) : 1
   return Math.hypot(q.u - p.u, q.v - p.v) * slow
 }
@@ -173,7 +173,9 @@ export function along(pts: HousePt[], d: number): { u: number; v: number; du: nu
       // 계단 구간이면 올라가는 중(-1)인지 내려가는 중(1)인지
       const stair = p.stair && p.stair === q.stair ? p.stair : null
       const climb = stair ? (q.v < p.v ? -1 : 1) : 0
-      return { u, v, du: facing(pts, i), room: roomAt(u, v, k < 0.5 ? p.room : q.room), hidden: !!p.inside && !!q.inside, climb, stair, stairF: stair ? stairProgress(pts, i, k, climb) : 0, slope: stair ? slopeOf(q.u - p.u, q.v - p.v) : 0 }
+      // 옥상 그림에는 계단이 없다: 계단을 다 지날 때까지는 복도에 있는 것으로 본다
+      const room = stair === '1-0' ? 'r6' : roomAt(u, v, k < 0.5 ? p.room : q.room)
+      return { u, v, du: facing(pts, i), room, hidden: !!p.inside && !!q.inside, climb, stair, stairF: stair ? stairProgress(pts, i, k, climb) : 0, slope: stair ? slopeOf(q.u - p.u, q.v - p.v) : 0 }
     }
     d -= len
   }

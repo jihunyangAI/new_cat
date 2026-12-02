@@ -119,8 +119,8 @@ export function createHouseCat(parent: HTMLElement) {
       lastFrameAt = ts
       frame = (frame + 1) % info.frames
     }
-    // 1층 계단은 화면 안쪽으로 올라간다: 올라갈수록 작아진다
-    const far = w.stair === '2-1' ? 1 - 0.4 * Math.min(1, w.stairF / 0.45) : 1
+    // 계단은 화면 안쪽으로 올라간다: 올라갈수록 작아진다. 복도는 깊어서 (stairF 0.43이 복도 끝) 더 작아진다
+    const far = w.stair === '2-1' ? 1 - 0.4 * Math.min(1, w.stairF / 0.45) : w.stair === '1-0' ? 1 - 0.74 * Math.min(1, w.stairF / 0.43) : 1
     const width = (BODY[id] * far * side) / info.bodyW
     const height = (width * info.h) / info.w
     body.style.width = `${width}px`
