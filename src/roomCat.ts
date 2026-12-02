@@ -54,6 +54,8 @@ interface Playing {
   flip: boolean
   /** 화면에 나오기 시작한 시각 (ms). 아직 준비 중이면 0 */
   started: number
+  /** 재생을 시작하려 한 시각 (ms) */
+  asked: number
 }
 
 export type ClipListener = (clip: string | null, kind: Scene['kind'], pos: Pos | null) => void
@@ -275,7 +277,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
     } else {
       video = freeVideo()
     }
-    pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0 }
+    pending = { key: scene.key, kind: scene.kind, gait: scene.gait, clip, scale, video, pos: scene.pos, flip: scene.flip, started: 0, asked: performance.now() }
     renderer?.invalidate(video)
     setClip(video, clip)
     const hop = !!scene.gait && !!GAIT[scene.gait].move
@@ -397,6 +399,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let catRect: Rect | null = null
   let shown = false
   let lastTs = 0
+  let lastCheck = 0
   let gaitWant: Gait | null = null
   let gaitWantAt = 0
 
@@ -447,7 +450,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       watch(next)
       renderer = r
     } catch {
-      retryMs = Math.min(30_000, retryMs * 2)
+      retryMs = Math.min(5000, retryMs * 2)
       retryTimer = window.setTimeout(rebuild, retryMs)
     }
   }
@@ -537,10 +540,30 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
 
     for (const v of allVideos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)
 
+    // 브라우저가 재생을 거절하거나 (뒤로 간 탭의 절전 등) 영상이 깨지면 1초마다 다시 시도한다
+    if (ts - lastCheck > 1000) {
+      lastCheck = ts
+      for (const p of [cur, pending]) {
+        if (!p) continue
+        const v = p.video
+        const broken = !!v.error || (p === pending && ts - p.asked > 6000 && v.readyState < 2)
+        if (broken) {
+          p.asked = ts
+          v.load()
+          v.play().catch(() => {})
+        } else if (v.paused && !v.ended) {
+          v.play().catch(() => {})
+        }
+      }
+    }
+
     // 준비된 다음 클립으로 넘어가기
     if (pending) {
       const p = pending
-      if (renderer.upload(p.video) && !p.video.paused && p.video.currentTime > 0) {
+      const waited = ts - p.asked
+      const frame = renderer.upload(p.video)
+      // 보통은 재생이 시작된 뒤에 바꾼다. 재생이 시작되지 않아도 첫 장면을 받았으면 1.5초 뒤에는 멈춘 모습이라도 보여 준다
+      if (frame && ((!p.video.paused && p.video.currentTime > 0) || waited > 1500)) {
         p.started = ts
         const fade = cur ? needsFade(cur, p) : true
         if (cur && fade) prev = { p: cur, fadeStart: ts }
