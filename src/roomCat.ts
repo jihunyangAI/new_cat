@@ -585,7 +585,13 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
               }
             : scene.pos
           p.tilt += ((scene.pos.tilt ?? 0) - p.tilt) * Math.min(1, dt * 5)
-          p.flip = scene.act === 'toy' ? lookLeft : scene.flip
+          const flip = scene.act === 'toy' ? lookLeft : scene.flip
+          // 걷거나 달리다 돌아설 때: 순간 뒤집히지 않고 앞 모습과 겹쳐 바뀐다
+          if (p === cur && p.gait && flip !== p.flip && !viewChanged && !prev) {
+            prev = { p: { ...p }, fadeStart: ts }
+            curFadeStart = ts
+          }
+          p.flip = flip
         }
       }
       matchStride(scene, dt)

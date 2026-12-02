@@ -189,7 +189,7 @@ function duration(act: StillAct, slot: LightSlot, rng: Rng): number {
     case 'window':
       return between(rng, 20, 90) * SEC
     case 'loaf':
-      return between(rng, 30, 150) * SEC
+      return between(rng, 25, 100) * SEC
     case 'sleep':
       // 낮잠은 졸린 시간대일수록 길다
       return slot === 'late' ? between(rng, 20, 60) * MIN : between(rng, 1, 3 + 9 * (1 - ENERGY[slot])) * MIN
@@ -230,7 +230,7 @@ function pickAct(surface: Surface, e: number, needs: Needs, rng: Rng): StillAct 
   } else if (surface === 'soft') {
     options = [['sleep', 6 * sleepy * sleepy], ['loaf', 1.5], ['groom', dirty], ['sit', 0.6]]
   } else {
-    options = [['sit', 2], ['groom', 1.5 * dirty], ['loaf', 1 + sleepy], ['play', 2.5 * e * bored], ['sleep', 1.8 * sleepy * sleepy]]
+    options = [['sit', 2], ['groom', 1.5 * dirty], ['loaf', 1 + sleepy], ['play', 4 * e * bored], ['sleep', 1.8 * sleepy * sleepy]]
   }
   return pickWeighted(rng, options, (o) => o[1])[0]
 }
@@ -262,7 +262,8 @@ function surfaceOf(p: Place): Surface {
 }
 
 function otherRoom(from: RoomId, rng: Rng): RoomId {
-  return pickWeighted(rng, ROOM_IDS.filter((r) => r !== from), () => 1)
+  // 같은 층을 더 자주 간다 (층을 자주 오가면 계단에서 보내는 시간이 너무 길다)
+  return pickWeighted(rng, ROOM_IDS.filter((r) => r !== from), (r) => (ROOMS[r].row === ROOMS[from].row ? 6 : r === 'r9' ? 3 : 1))
 }
 
 /** 다음에 갈 곳 고르기: 졸리면 푹신한 자리를 더 좋아한다 */
@@ -469,9 +470,9 @@ function next(cat: Cat, t: number): Cat {
   if (cat.bowl.water > 0.05 && rng() < 0.05) return going(base, bowlsPlace(), false, 'drink', duration('drink', slot, rng))
 
   const what = pickWeighted(rng, ['stay', 'spot', 'room', 'zoom'] as const, (w) => {
-    if (w === 'stay') return 2
+    if (w === 'stay') return 3.2
     if (w === 'spot') return 2.5
-    if (w === 'room') return 1.6 + e
+    if (w === 'room') return 1 + 0.5 * e
     // 우다다: 저녁과 아침에는 한 시간에 두세 번, 낮에는 한 번쯤, 늦은 밤에는 하지 않는다
     return slot === 'late' ? 0 : 0.1 + 0.2 * e
   })
@@ -610,6 +611,14 @@ export interface Where {
   stair: StairKey | null
   /** 높은 자리로 뛰어오르거나 뛰어내리는 중 */
   hop: boolean
+  /** 집 화면에서의 크기 (1 = 그대로). 안쪽에 있는 높은 자리에서는 작게 보인다 */
+  far: number
+}
+
+/** 높은 자리가 집 그림에서 어디인지 */
+function houseSpot(p: Place): { u: number; v: number; far: number } | null {
+  const s = ROOMS[p.room].spots.find((sp) => sp.id === p.spot)
+  return s?.house ? { u: s.house[0] / 1024, v: s.house[1] / 1024, far: Math.min(1, Math.max(0.6, s.size / 0.16)) } : null
 }
 
 /** 지금 이 순간 어디에 있는지 (걷는 중이면 길 위의 한 점) */
@@ -629,10 +638,17 @@ export function whereNow(cat: Cat, now: number): Where {
     else if (ph.phase === 'tail' && ends) p = along(pts.slice(-2), pathLength(pts.slice(-2)) * ph.f)
     else p = along(mid, pathLength(mid) * (ph.phase === 'walk' ? ph.f : ph.phase === 'lead' ? 0 : 1))
     const hop = ph.phase === 'off' || ph.phase === 'on'
-    return { u: p.u, v: p.v, room: cat.picnic ? PICNIC : p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, slope: p.slope, hop }
+    // 뛰어오르고 뛰어내리는 동안: 바닥과 높은 자리 사이를 포물선으로
+    const high = hop ? houseSpot(ph.phase === 'off' ? cat.place : cat.walk.dest) : null
+    if (high) {
+      const k = Math.min(1, Math.max(0, (ph.f - 0.3) / 0.4))
+      const up = ph.phase === 'off' ? 1 - k : k
+      return { u: p.u + (high.u - p.u) * up, v: p.v + (high.v - p.v) * up - 0.012 * Math.sin(Math.PI * k), room: p.room, act: cat.act, left: false, hidden: false, climb: ph.phase === 'off' ? 1 : -1, stair: null, stairF: 0, slope: 0, hop, far: 1 + (high.far - 1) * up }
+    }
+    return { u: p.u, v: p.v, far: 1, room: cat.picnic ? PICNIC : p.room, act: cat.act, left: p.du < 0, hidden: p.hidden, climb: p.climb, stair: p.stair, stairF: p.stairF, slope: p.slope, hop }
   }
-  const p = toHouse(cat.place.room, cat.place.x, cat.place.y)
-  return { u: p.u, v: p.v, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, stairF: 0, slope: 0, hop: false }
+  const p = houseSpot(cat.place) ?? { ...toHouse(cat.place.room, cat.place.x, cat.place.y), far: 1 }
+  return { u: p.u, v: p.v, far: p.far, room: cat.place.room, act: cat.act, left: false, hidden: false, climb: 0, stair: null, stairF: 0, slope: 0, hop: false }
 }
 
 // ---- 플레이어가 하는 일 (new_plan.md 5장). 모두 now까지 시간을 흘려보낸 뒤 적용한다 ----

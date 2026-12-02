@@ -89,8 +89,8 @@ export function createHouseCat(parent: HTMLElement) {
   function draw(w: Where, ts: number, side: number) {
     // 계단은 화면 안쪽으로 올라간다 (옆으로 난 윗계단은 옆모습으로 간다): 오를 때는 뒷모습, 내려올 때는 앞모습
     // 뛰어가는 중이어도 계단은 걸어서 오르내린다
-    // 높은 자리를 오르내리는 동안에는 제자리에 앉은 모습 (작은 그림에는 뛰는 모습이 없다)
-    const id: SpriteId = w.hop ? 'sit' : w.climb !== 0 ? (w.slope !== 0 ? 'walk' : w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
+    // 높은 자리를 오르내리는 동안에도 뒷모습과 앞모습 (작은 그림에는 뛰는 모습이 없다)
+    const id: SpriteId = w.climb !== 0 ? (w.slope !== 0 ? 'walk' : w.climb < 0 ? 'back' : 'front') : SPRITE_OF[w.act]
     const info = SPRITES[id]
     if (cur !== id) {
       cur = id
@@ -120,7 +120,7 @@ export function createHouseCat(parent: HTMLElement) {
       frame = (frame + 1) % info.frames
     }
     // 계단은 화면 안쪽으로 올라간다: 올라갈수록 작아진다. 복도는 깊어서 (stairF 0.43이 복도 끝) 더 작아진다
-    const far = w.stair === '2-1' ? 1 - 0.4 * Math.min(1, w.stairF / 0.45) : w.stair === '1-0' ? 1 - 0.74 * Math.min(1, w.stairF / 0.43) : 1
+    const far = w.stair === '2-1' ? 1 - 0.4 * Math.min(1, w.stairF / 0.45) : w.stair === '1-0' ? 1 - 0.74 * Math.min(1, w.stairF / 0.43) : w.far
     const width = (BODY[id] * far * side) / info.bodyW
     const height = (width * info.h) / info.w
     body.style.width = `${width}px`

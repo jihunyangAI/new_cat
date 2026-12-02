@@ -56,6 +56,8 @@ export interface Spot {
   surface: Surface
   /** 높은 자리 (침대, 소파, 창턱, 욕조): 그 앞의 바닥 지점. 여기까지 걸어와서 뛰어오르고, 내려올 때도 여기로 뛰어내린다 */
   base?: [number, number]
+  /** 높은 자리가 집 그림에서 어디인지 (1024 기준 px) */
+  house?: [number, number]
   /** 이 자리에서만 하는 일 (bowls: 밥그릇 앞, tub: 욕조 안) */
   special?: 'bowls' | 'tub'
 }
@@ -69,17 +71,17 @@ export const ROOMS: Record<RoomId, Room> = {
   r9: {
     id: 'r9', name: { ko: '옥상', en: 'Rooftop', ar: 'السطح' }, row: 0, rect: rect(598, 812, 85, 300),
     floor: [268 / 1024, 298 / 1024],
-    spots: [{ id: 'ledge', x: 0.495, y: 0.495, size: 0.095, surface: 'window', base: [0.495, 0.67] }, { id: 'chair', x: 0.6, y: 0.53, size: 0.075, surface: 'soft', base: [0.56, 0.63] }, { id: 'tiles', x: 0.36, y: 0.71, size: 0.17, surface: 'floor' }, { id: 'floor', x: 0.55, y: 0.84, size: 0.215, surface: 'floor' }],
+    spots: [{ id: 'ledge', x: 0.495, y: 0.495, size: 0.095, surface: 'window', base: [0.495, 0.67], house: [706, 191] }, { id: 'chair', x: 0.6, y: 0.53, size: 0.075, surface: 'soft', base: [0.56, 0.63], house: [716, 236] }, { id: 'tiles', x: 0.36, y: 0.71, size: 0.17, surface: 'floor' }, { id: 'floor', x: 0.55, y: 0.84, size: 0.215, surface: 'floor' }],
   },
   r3: {
     id: 'r3', name: { ko: '샤이카 방', en: "Shaikha's room", ar: 'غرفة شيخة' }, row: 1, rect: rect(185, 405, 345, 592),
     floor: [555 / 1024, 588 / 1024],
-    spots: [{ id: 'bed', x: 0.47, y: 0.47, size: 0.11, surface: 'soft', base: [0.5, 0.61] }, { id: 'rug', x: 0.78, y: 0.66, size: 0.154, surface: 'floor' }, { id: 'floor', x: 0.48, y: 0.84, size: 0.231, surface: 'floor' }],
+    spots: [{ id: 'bed', x: 0.47, y: 0.47, size: 0.11, surface: 'soft', base: [0.5, 0.61], house: [284, 492] }, { id: 'rug', x: 0.78, y: 0.66, size: 0.154, surface: 'floor' }, { id: 'floor', x: 0.48, y: 0.84, size: 0.231, surface: 'floor' }],
   },
   r1: {
     id: 'r1', name: { ko: '진주 방', en: "Pearl's room", ar: 'غرفة لؤلؤة' }, row: 1, rect: rect(420, 605, 345, 592),
     floor: [552 / 1024, 588 / 1024],
-    spots: [{ id: 'bed', x: 0.47, y: 0.575, size: 0.138, surface: 'soft', base: [0.47, 0.67] }, { id: 'floor-c', x: 0.52, y: 0.82, size: 0.22, surface: 'floor' }, { id: 'floor-l', x: 0.3, y: 0.72, size: 0.176, surface: 'floor' }, { id: 'bowls', x: 0.64, y: 0.68, size: 0.176, surface: 'floor', special: 'bowls' }],
+    spots: [{ id: 'bed', x: 0.47, y: 0.575, size: 0.138, surface: 'soft', base: [0.47, 0.67], house: [512, 530] }, { id: 'floor-c', x: 0.52, y: 0.82, size: 0.22, surface: 'floor' }, { id: 'floor-l', x: 0.3, y: 0.72, size: 0.176, surface: 'floor' }, { id: 'bowls', x: 0.64, y: 0.68, size: 0.176, surface: 'floor', special: 'bowls' }],
   },
   r6: {
     id: 'r6', name: { ko: '2층 복도', en: 'Upstairs hallway', ar: 'ممر الطابق الثاني' }, row: 1, rect: rect(622, 780, 345, 592),
@@ -91,7 +93,7 @@ export const ROOMS: Record<RoomId, Room> = {
   r10: {
     id: 'r10', name: { ko: '욕실', en: 'Bathroom', ar: 'الحمّام' }, row: 1, rect: rect(795, 985, 345, 592),
     floor: [550 / 1024, 588 / 1024],
-    spots: [{ id: 'tub', x: 0.445, y: 0.478, size: 0.2, surface: 'floor', special: 'tub', base: [0.445, 0.61] }, { id: 'mat', x: 0.45, y: 0.63, size: 0.17, surface: 'floor' }, { id: 'window', x: 0.2, y: 0.325, size: 0.095, surface: 'window', base: [0.27, 0.6] }, { id: 'floor', x: 0.5, y: 0.84, size: 0.225, surface: 'floor' }],
+    spots: [{ id: 'tub', x: 0.445, y: 0.478, size: 0.2, surface: 'floor', special: 'tub', base: [0.445, 0.61], house: [876, 514] }, { id: 'mat', x: 0.45, y: 0.63, size: 0.17, surface: 'floor' }, { id: 'window', x: 0.2, y: 0.325, size: 0.095, surface: 'window', base: [0.27, 0.6], house: [828, 464] }, { id: 'floor', x: 0.5, y: 0.84, size: 0.225, surface: 'floor' }],
     // 욕조의 앞벽: 위쪽은 앞 테두리의 곡선, 아래쪽은 욕조 바닥
     front: [[0.155, 0.45], [0.2, 0.462], [0.27, 0.47], [0.36, 0.476], [0.447, 0.478], [0.54, 0.476], [0.63, 0.47], [0.7, 0.461], [0.74, 0.45], [0.735, 0.49], [0.7, 0.53], [0.63, 0.555], [0.54, 0.567], [0.36, 0.567], [0.27, 0.555], [0.2, 0.53], [0.16, 0.49]],
   },
@@ -103,19 +105,19 @@ export const ROOMS: Record<RoomId, Room> = {
   r5: {
     id: 'r5', name: { ko: '마즐리스', en: 'Majlis', ar: 'المجلس' }, row: 2, rect: rect(225, 405, 625, 882),
     floor: [842 / 1024, 880 / 1024],
-    spots: [{ id: 'cushion', x: 0.42, y: 0.445, size: 0.085, surface: 'soft', base: [0.42, 0.535] }, { id: 'cushion-r', x: 0.84, y: 0.5, size: 0.095, surface: 'soft', base: [0.72, 0.565] }, { id: 'rug', x: 0.42, y: 0.62, size: 0.14, surface: 'floor' }, { id: 'floor', x: 0.52, y: 0.84, size: 0.225, surface: 'floor' }],
+    spots: [{ id: 'cushion', x: 0.42, y: 0.445, size: 0.085, surface: 'soft', base: [0.42, 0.535], house: [302, 779] }, { id: 'cushion-r', x: 0.84, y: 0.5, size: 0.095, surface: 'soft', base: [0.72, 0.565], house: [384, 797] }, { id: 'rug', x: 0.42, y: 0.62, size: 0.14, surface: 'floor' }, { id: 'floor', x: 0.52, y: 0.84, size: 0.225, surface: 'floor' }],
   },
   r2: {
     id: 'r2', name: { ko: '거실', en: 'Living room', ar: 'غرفة الجلوس' }, row: 2, rect: rect(420, 605, 625, 882),
     floor: [842 / 1024, 880 / 1024],
-    spots: [{ id: 'sofa', x: 0.2, y: 0.485, size: 0.11, surface: 'soft', base: [0.2, 0.645] }, { id: 'rug', x: 0.5, y: 0.7, size: 0.165, surface: 'floor' }, { id: 'floor', x: 0.56, y: 0.86, size: 0.231, surface: 'floor' }, { id: 'window', x: 0.55, y: 0.385, size: 0.072, surface: 'window', base: [0.61, 0.45] }],
+    spots: [{ id: 'sofa', x: 0.2, y: 0.485, size: 0.11, surface: 'soft', base: [0.2, 0.645], house: [455, 780] }, { id: 'rug', x: 0.5, y: 0.7, size: 0.165, surface: 'floor' }, { id: 'floor', x: 0.56, y: 0.86, size: 0.231, surface: 'floor' }, { id: 'window', x: 0.55, y: 0.385, size: 0.072, surface: 'window', base: [0.61, 0.45], house: [524, 752] }],
   },
   r7: {
     id: 'r7', rail: '/assets/bg/r7-front.webp', name: { ko: '계단', en: 'Stairs', ar: 'الدرج' }, row: 2, rect: rect(622, 775, 625, 882),
     floor: [858 / 1024, 880 / 1024],
     // 바닥 → 첫 계단 앞 → 층계참 (안쪽으로 올라감) → 왼쪽 위 계단 (옆으로 올라가 그림 밖으로)
     stairs: { key: '2-1', end: 0.969, x: [0.36, 0.95], pts: [{ x: 0.620, y: 0.8600, size: 0.232 }, { x: 0.620, y: 0.7200, size: 0.180 }, { x: 0.620, y: 0.6650, size: 0.168, step: true }, { x: 0.625, y: 0.6220, size: 0.157, step: true }, { x: 0.629, y: 0.5836, size: 0.147, step: true }, { x: 0.633, y: 0.5480, size: 0.138, step: true }, { x: 0.637, y: 0.5170, size: 0.129, step: true }, { x: 0.640, y: 0.4890, size: 0.122, step: true }, { x: 0.643, y: 0.4640, size: 0.116, step: true }, { x: 0.646, y: 0.4427, size: 0.110, step: true }, { x: 0.648, y: 0.4244, size: 0.105, step: true }, { x: 0.650, y: 0.4040, size: 0.100, step: true }, { x: 0.470, y: 0.3980, size: 0.096, side: true }, { x: 0.415, y: 0.3880, size: 0.095, side: true }, { x: 0.378, y: 0.3700, size: 0.095, step: true, side: true }, { x: 0.342, y: 0.3380, size: 0.095, step: true, side: true }, { x: 0.307, y: 0.3060, size: 0.095, step: true, side: true }, { x: 0.274, y: 0.2760, size: 0.095, step: true, side: true }, { x: 0.237, y: 0.2440, size: 0.095, step: true, side: true }, { x: 0.199, y: 0.2105, size: 0.095, step: true, side: true }, { x: 0.160, y: 0.1760, size: 0.095, step: true, side: true }, { x: 0.118, y: 0.1390, size: 0.095, step: true, side: true }, { x: 0.070, y: 0.0960, size: 0.095, step: true, side: true }, { x: 0.026, y: 0.0545, size: 0.095, step: true, side: true }, { x: -0.080, y: 0.0140, size: 0.095, step: true, side: true }] },
-    spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.404] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
+    spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.404], house: [744, 741] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
   },
   r4: {
     id: 'r4', name: { ko: '부엌', en: 'Kitchen', ar: 'المطبخ' }, row: 2, rect: rect(790, 978, 625, 882),
