@@ -69,6 +69,7 @@ const FLOOR_STEP: Record<RoomId, string> = {
   r7: 'step-marble',
   r8: 'step-marble',
   r9: 'step-marble',
+  r10: 'step-marble',
 }
 
 /** 방 화면에 나온 클립의 소리 */

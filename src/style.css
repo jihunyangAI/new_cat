@@ -695,3 +695,8 @@ body {
   opacity: 0;
   transition: none;
 }
+
+/* 욕조 앞벽처럼 진주 앞을 가리는 조각 */
+.room-front[hidden] {
+  display: none;
+}

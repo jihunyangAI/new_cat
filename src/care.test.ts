@@ -214,9 +214,22 @@ describe('목욕', () => {
     return { cat, at }
   }
 
-  it('욕조가 없으면 목욕을 시작하지 않는다 (욕실 그림을 넣기 전)', () => {
-    expect(tubPlace()).toBeNull()
-    expect(startBath(awake(), bahrain(19)).reply).toBe('no')
+  it('욕조는 욕실에 있고, 목욕을 시키면 어디에 있든 욕실로 걸어간다', () => {
+    expect(tubPlace()?.room).toBe('r10')
+    const r = startBath(awake(), bahrain(19))
+    expect(r.reply).toBe('ok')
+    expect(r.cat.walk?.dest.room).toBe('r10')
+    expect(r.cat.walk?.then).toBe('bath')
+    // 욕조가 없는 집이면 시작하지 않는다
+    expect(startBath(awake(), bahrain(19), null).reply).toBe('no')
+  })
+
+  it('목욕시키지 않을 때는 욕조에 들어가 앉지 않는다', () => {
+    let inTubIdle = 0
+    watch(initCat(bahrain(6), 13), bahrain(6), 30 * HOUR, 20 * SEC, (cat) => {
+      if (cat.place.spot === 'tub' && !cat.walk) inTubIdle++
+    })
+    expect(inTubIdle).toBe(0)
   })
 
   it('거품을 다 낸 뒤에만 헹굴 수 있고, 다 헹구면 몸을 털고 깨끗해진다', () => {

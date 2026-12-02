@@ -3,7 +3,7 @@
 
 import type { Lang } from './i18n'
 
-export type RoomId = 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'r6' | 'r7' | 'r8' | 'r9'
+export type RoomId = 'r1' | 'r2' | 'r3' | 'r4' | 'r5' | 'r6' | 'r7' | 'r8' | 'r9' | 'r10'
 
 export interface Room {
   id: RoomId
@@ -17,6 +17,8 @@ export interface Room {
   spots: Spot[]
   /** 방 그림에 그려진 계단 */
   stairs?: RoomStairs
+  /** 진주 앞을 가리는 물건의 테두리 (욕조 앞벽). 방 그림 안의 점들 (비율). 진주가 그 뒤에 있을 때만 가린다 */
+  front?: [number, number][]
 }
 
 export interface RoomStairs {
@@ -66,11 +68,18 @@ export const ROOMS: Record<RoomId, Room> = {
     spots: [{ id: 'bed', x: 0.47, y: 0.575, size: 0.138, surface: 'soft' }, { id: 'floor-c', x: 0.52, y: 0.82, size: 0.22, surface: 'floor' }, { id: 'floor-l', x: 0.3, y: 0.72, size: 0.176, surface: 'floor' }, { id: 'bowls', x: 0.64, y: 0.68, size: 0.176, surface: 'floor', special: 'bowls' }],
   },
   r6: {
-    id: 'r6', name: { ko: '2층 복도', en: 'Upstairs hallway', ar: 'ممر الطابق الثاني' }, row: 1, rect: rect(622, 825, 345, 592),
+    id: 'r6', name: { ko: '2층 복도', en: 'Upstairs hallway', ar: 'ممر الطابق الثاني' }, row: 1, rect: rect(622, 780, 345, 592),
     floor: [558 / 1024, 588 / 1024],
     // 복도 앞 → 복도 끝 → 끝에 있는 계단 아래 → 계단 위 (안쪽으로 올라가 사라짐)
     stairs: { key: '1-0', v0: 586 / 1024, v1: 345 / 1024, pts: [{ x: 0.62, y: 0.88, size: 0.24 }, { x: 0.6, y: 0.62, size: 0.115 }, { x: 0.655, y: 0.46, size: 0.055 }, { x: 0.65, y: 0.3, size: 0.04 }, { x: 0.64, y: 0.2, size: 0.03 }] },
     spots: [{ id: 'runner', x: 0.5, y: 0.6, size: 0.115, surface: 'floor' }, { id: 'door-l', x: 0.22, y: 0.72, size: 0.17, surface: 'window' }, { id: 'door-r', x: 0.8, y: 0.71, size: 0.16, surface: 'window' }, { id: 'floor', x: 0.5, y: 0.85, size: 0.225, surface: 'floor' }],
+  },
+  r10: {
+    id: 'r10', name: { ko: '욕실', en: 'Bathroom', ar: 'الحمّام' }, row: 1, rect: rect(795, 985, 345, 592),
+    floor: [550 / 1024, 588 / 1024],
+    spots: [{ id: 'tub', x: 0.445, y: 0.478, size: 0.2, surface: 'floor', special: 'tub' }, { id: 'mat', x: 0.45, y: 0.63, size: 0.17, surface: 'floor' }, { id: 'window', x: 0.2, y: 0.325, size: 0.095, surface: 'window' }, { id: 'floor', x: 0.5, y: 0.84, size: 0.225, surface: 'floor' }],
+    // 욕조의 앞벽: 위쪽은 앞 테두리의 곡선, 아래쪽은 욕조 바닥
+    front: [[0.155, 0.45], [0.2, 0.462], [0.27, 0.47], [0.36, 0.476], [0.447, 0.478], [0.54, 0.476], [0.63, 0.47], [0.7, 0.461], [0.74, 0.45], [0.735, 0.49], [0.7, 0.53], [0.63, 0.555], [0.54, 0.567], [0.36, 0.567], [0.27, 0.555], [0.2, 0.53], [0.16, 0.49]],
   },
   r8: {
     id: 'r8', name: { ko: '현관', en: 'Entrance', ar: 'المدخل' }, row: 2, rect: rect(40, 210, 625, 882),

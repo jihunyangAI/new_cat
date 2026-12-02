@@ -113,6 +113,11 @@ roomImg.alt = ''
 roomImg.draggable = false
 roomImg.addEventListener('load', () => roomImg.classList.remove('is-loading'))
 const roomCanvas = el('canvas', 'room-canvas', roomBoard)
+// 진주 앞을 가리는 물건 (욕조 앞벽): 방 그림을 그 모양으로 오려 진주 위에 한 번 더 그린다
+const roomFront = el('img', 'room-img room-front', roomBoard)
+roomFront.alt = ''
+roomFront.draggable = false
+roomFront.hidden = true
 // 거품과 물줄기 (진주 위에 그린다)
 const fxCanvas = el('canvas', 'room-canvas', roomBoard)
 const fx = createFx(fxCanvas)
@@ -593,6 +598,9 @@ function tick(ts: number) {
   houseCat.draw(w, ts, houseView.clientWidth)
   if (follow && w.room !== viewRoom) showRoom(w.room)
   const pos = roomCat.draw(cat, now, viewRoom, ts)
+  // 욕조 앞벽은 진주가 욕조 안에 있을 때만 진주를 가린다 (욕조 앞 바닥을 지날 때는 가리면 안 된다)
+  const behind = !!ROOMS[viewRoom].front && !!pos && pos.y < 0.52
+  if (roomFront.hidden === behind) roomFront.hidden = !behind
   maybeMeow(ts, cat.act !== 'sleep', w.room === viewRoom)
   drawBath()
   fx.draw(roomCat.body(), ts)
@@ -621,6 +629,13 @@ function drawRoom() {
       roomImg.classList.add('is-loading')
     }
     setSrc(roomImg, src)
+    const front = ROOMS[viewRoom].front
+    if (front) {
+      setSrc(roomFront, src)
+      roomFront.style.clipPath = `polygon(${front.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(', ')})`
+    } else {
+      roomFront.hidden = true
+    }
   }
   roomTag.textContent = ROOMS[viewRoom].name[getLang()]
   for (const [id, b] of roomButtons) {
