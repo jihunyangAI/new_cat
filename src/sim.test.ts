@@ -330,3 +330,35 @@ describe('보는 쪽으로만 간다', () => {
     expect(side).toBeGreaterThan(500)
   })
 })
+
+describe('계단', () => {
+  it('오르내릴 때 발이 디딤판 위에 머무르고, 단을 빠뜨리지 않는다', () => {
+    const t = bahrain(19)
+    const start = (room: 'r2' | 'r9'): Cat => ({ ...initCat(t, 4), place: { room, x: 0.5, y: 0.86, spot: 'floor' }, act: 'sit', since: t, until: t + 30_000, walk: undefined })
+    for (const cat of [walkTo(start('r2'), t, { room: 'r9', x: 0.55, y: 0.84 }), walkTo(start('r9'), t, { room: 'r2', x: 0.5, y: 0.86 })]) {
+      for (const room of ['r7', 'r6'] as const) {
+        const treads = ROOMS[room].stairs!.pts.filter((p) => p.step && p.y > 0.02)
+        const top = treads[treads.length - 1].y
+        let on = 0
+        let all = 0
+        const touched = new Set<number>()
+        for (let at = cat.since; at < cat.until; at += 50) {
+          const w = whereNow(cat, at)
+          if (w.room !== room || w.stair !== ROOMS[room].stairs!.key) continue
+          const pos = sceneFor(cat, at, room)!.pos
+          // 층계참을 옆으로 건너는 구간은 뺀다
+          if (pos.y > treads[0].y || pos.y < top || (room === 'r7' && pos.y < 0.4035 && pos.y > 0.357)) continue
+          all++
+          const i = treads.findIndex((p) => Math.hypot(p.x - pos.x, p.y - pos.y) < 0.002)
+          if (i >= 0) {
+            on++
+            touched.add(i)
+          }
+        }
+        expect(all, room).toBeGreaterThan(40)
+        expect(on / all, room).toBeGreaterThan(0.45)
+        expect(touched.size, room).toBeGreaterThan(treads.length - 3)
+      }
+    }
+  })
+})

@@ -4,9 +4,9 @@
 // - 걷는 동안에는 걷기 클립을 틀어 놓고 화면 위에서 실제로 옮긴다.
 
 import { CLIP_META, GAIT, clipUrl, pickClip, type Gait } from './clips'
-import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkLegs, type Heading } from './house'
+import { WALK_Y, alongLegs, sizeAtY, toRoomX, walkDistance, walkLegs, type Heading } from './house'
 import { AlphaRenderer, type Layer, type Rect } from './renderer'
-import { ROOMS, type RoomId, type Surface } from './rooms'
+import { ROOMS, type RoomId, type StairPt, type Surface } from './rooms'
 import type { Cat, StillAct, Toy } from './sim'
 import { HOP_MS, walkPhase, whereNow } from './sim'
 import type { LightSlot } from './time'
@@ -77,7 +77,7 @@ function lerp(a: number, b: number, f: number) {
 }
 
 /** 걷는 중: t 시각에 이 방 화면의 어디에 있고 어느 쪽을 보는지. 이 방에 없으면 null.
- *  dir가 없으면 (계단 위) 움직이는 쪽을 보고 정한다 */
+ *  (뛰어 오르내리는 동안에는 dir가 없다) */
 function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading; left?: boolean }) | null {
   const walk = cat.walk
   if (!walk) return null
@@ -99,7 +99,7 @@ function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading;
   const onLegs = (a: Pos, b: Pos, f: number) => {
     const p = alongLegs(walkLegs(a, b), pace(f))
     const k = Math.abs(b.y - a.y) > 0.001 ? (p.y - a.y) / (b.y - a.y) : f
-    return { x: p.x, y: p.y, size: lerp(a.size, b.size, Math.min(1, Math.max(0, k))), dir: p.dir, left: p.left }
+    return { x: p.x, y: onTreads(viewRoom, p.x, p.y), size: lerp(a.size, b.size, Math.min(1, Math.max(0, k))), dir: p.dir, left: p.left }
   }
   const lane = (x: number): Pos => ({ x, y: WALK_Y, size: sizeAtY(WALK_Y) })
 
@@ -113,7 +113,7 @@ function walkPos(cat: Cat, t: number, viewRoom: RoomId): (Pos & { dir?: Heading;
   const R = ROOMS[viewRoom]
   if (R.stairs && w.stair === R.stairs.key) {
     // 계단 위: 방 그림에 그려진 계단을 따라 오르내린다
-    return alongStairs(R.stairs.pts, (R.stairs.v0 - w.v) / (R.stairs.v0 - R.stairs.v1))
+    return alongStairs(R.stairs.pts, w.stairF / R.stairs.end, w.climb < 0, cat.act === 'run')
   }
   // 방을 가로지르는 중: 집 화면의 가로 위치를 이 방의 바닥 앞쪽 길로 옮긴다
   return { x: Math.min(0.98, Math.max(0.02, toRoomX(viewRoom, w.u))), y: WALK_Y, size: sizeAtY(WALK_Y), dir: 'side', left: w.left }
@@ -126,15 +126,41 @@ function airborne(f: number, move: [number, number] | undefined): number {
   return t * t * (3 - 2 * t)
 }
 
-/** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳 */
-function alongStairs(pts: { x: number; y: number; size: number }[], t: number): Pos {
-  const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, ((p.y - pts[i].y) * 16) / 9))
-  let d = Math.min(1, Math.max(0, t)) * lens.reduce((a, b) => a + b, 0)
-  for (let i = 0; i < lens.length; i++) {
-    if (d <= lens[i]) return mix(pts[i], pts[i + 1], lens[i] ? d / lens[i] : 1)
-    d -= lens[i]
+/** 한 단을 오르내리는 동안의 움직임: 디딤판 위에 머물렀다가 다음 단으로 올라선다 */
+function stepEase(f: number): number {
+  const t = Math.min(1, Math.max(0, (f - 0.25) / 0.5))
+  return t * t * (3 - 2 * t)
+}
+
+/** 계단 길의 한 구간을 가는 데 드는 시간 (한 단 = 1). 바닥 구간은 보이는 거리와 몸 크기로 정한다 */
+function stairCost(p: StairPt, q: StairPt): number {
+  if (q.step) return 1
+  return (walkDistance(p, q) / (0.425 * ((p.size + q.size) / 2))) * 0.65 * 2
+}
+
+/** 계단 길을 t(0 아래 ~ 1 위)만큼 올라간 곳. up: 올라가는 중. smooth: 뛰는 중이라 단마다 멈추지 않는다 */
+function alongStairs(pts: StairPt[], t: number, up: boolean, smooth: boolean): Pos & { dir: Heading; left: boolean } {
+  const costs = pts.slice(1).map((q, i) => stairCost(pts[i], q))
+  let d = Math.min(1, Math.max(0, t)) * costs.reduce((a, b) => a + b, 0)
+  let i = 0
+  while (i < costs.length - 1 && d > costs[i]) d -= costs[i++]
+  const p = pts[i]
+  const q = pts[i + 1]
+  const f = Math.min(1, d / costs[i])
+  const pos = mix(p, q, q.step && !smooth ? stepEase(f) : f)
+  return { ...pos, dir: q.side ? 'side' : up ? 'back' : 'front', left: up ? q.x < p.x : q.x > p.x }
+}
+
+/** 계단이 있는 방에서 앞뒤로 걸을 때: 발을 디딤판 높이에 맞춘다 (계단참의 벤치로 갈 때 등) */
+function onTreads(room: RoomId, x: number, y: number): number {
+  const st = ROOMS[room].stairs
+  if (!st || x < st.x[0] || x > st.x[1]) return y
+  for (let i = 1; i < st.pts.length; i++) {
+    const p = st.pts[i - 1]
+    const q = st.pts[i]
+    if (q.step && !q.side && y <= p.y && y >= q.y) return lerp(p.y, q.y, stepEase((p.y - y) / (p.y - q.y)))
   }
-  return pts[pts.length - 1]
+  return y
 }
 
 /** 시뮬레이션 상태 → 이 방 화면에서 그릴 장면. 진주가 이 방에 없으면 null */
@@ -151,21 +177,8 @@ export function sceneFor(cat: Cat, now: number, viewRoom: RoomId): Scene | null 
       const hop: Gait = ph.phase === 'off' ? 'down' : 'up'
       return { key: `${hop}:${cat.since}`, kind, gait: hop, act: null, surface: 'floor', pos, flip: false }
     }
-    // 조금 뒤의 위치와 견주어 화면에서 어느 쪽으로 가는지 본다: 옆, 앞쪽(화면 아래), 안쪽(화면 위)
-    let dir = pos.dir
-    let left = pos.left ?? w.left
-    if (!dir) {
-      // 계단 위: 조금 앞뒤의 위치를 견주어 화면에서 어느 쪽으로 가는지 본다
-      // (뛰어내린 뒤부터 뛰어오르기 전까지가 걷는 구간이다)
-      const start = cat.since + (cat.walk.off ? HOP_MS : 0)
-      const end = cat.until - (cat.walk.on ? HOP_MS : 0)
-      const soon = walkPos(cat, Math.min(end, now + 400), viewRoom) ?? pos
-      const back = walkPos(cat, Math.max(start, now - 400), viewRoom) ?? pos
-      const dx = soon.x - back.x
-      const dy = ((soon.y - back.y) * 16) / 9
-      dir = Math.abs(dy) > Math.abs(dx) * 1.25 && Math.abs(dy) > 0.03 ? (dy > 0 ? 'front' : 'back') : 'side'
-      if (Math.abs(dx) > 0.004) left = dx < 0
-    }
+    const dir = pos.dir ?? 'side'
+    const left = pos.left ?? w.left
     // 앞뒤로 갈 때는 앞모습과 뒷모습으로 간다. 달리는 중이어도 그렇다:
     // 앞뒤로 달리는 모습은 없어서 걷는 모습을 빠르게 튼다 (옆으로 달리는 모습으로 앞뒤로 가면 몸이 옆을 본 채 밀린다)
     const gait: Gait = dir === 'side' ? kind : dir
@@ -341,9 +354,16 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
    *  걸음보다 빨리 옮기면 발이 바닥에서 미끄러지고, 느리게 옮기면 제자리걸음으로 보인다 */
   let strideFrom: Pos | null = null
   let strideRate = 1
-  function matchStride(scene: Scene, dt: number) {
+  function matchStride(scene: Scene, dt: number, onStairs: boolean) {
     if (!cur || !cur.gait || GAIT[cur.gait].move || cur.key !== scene.key || dt <= 0) {
       strideFrom = null
+      return
+    }
+    // 계단에서는 한 단에 한 걸음 (단마다 멈칫하므로 순간 속도에 맞추면 걸음이 들쭉날쭉해진다)
+    if (onStairs && cur.gait !== 'run') {
+      strideFrom = null
+      strideRate = 1.4
+      if (cur.video.playbackRate !== strideRate) cur.video.playbackRate = strideRate
       return
     }
     const now = cur.pos
@@ -512,7 +532,7 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
           p.flip = scene.act === 'toy' ? lookLeft : scene.flip
         }
       }
-      matchStride(scene, dt)
+      matchStride(scene, dt, onStairs)
     }
 
     for (const v of allVideos) if (!v.paused || v === cur?.video || v === prev?.p.video) renderer.upload(v)

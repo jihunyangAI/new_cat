@@ -21,14 +21,24 @@ export interface Room {
   front?: [number, number][]
 }
 
+export interface StairPt {
+  x: number
+  y: number
+  size: number
+  step?: boolean
+  side?: boolean
+}
+
 export interface RoomStairs {
   /** 집 그림의 어느 계단인지: '2-1' 1층과 2층 사이, '1-0' 2층과 옥상 사이 */
   key: '2-1' | '1-0'
-  /** 집 그림에서 이 방 안의 계단이 시작하는 높이와 끝나는 높이 (아래, 위. 그림 한 변을 1로 본 비율) */
-  v0: number
-  v1: number
-  /** 방 그림에서 계단을 따라 올라가는 길 (아래 → 위). x, y: 그림 안의 위치, size: 그 자리에서의 몸 크기 */
-  pts: { x: number; y: number; size: number }[]
+  /** 집 그림의 계단 길을 어디까지(0 아래 ~ 1 위) 갔을 때 이 방 그림을 벗어나는지 */
+  end: number
+  /** 방 그림에서 계단이 차지하는 가로 범위 */
+  x: [number, number]
+  /** 방 그림에서 계단을 따라 올라가는 길 (아래 → 위). x, y: 발이 닿는 곳, size: 그 자리에서의 몸 크기.
+   *  step: 앞 점에서 한 단을 디뎌 올라온 자리 (디딤판 위), side: 옆모습으로 가는 구간 */
+  pts: StairPt[]
 }
 
 /** floor: 바닥 / soft: 침대, 소파, 방석 / window: 창가, 문 앞, 난간 (밖을 보는 자리) */
@@ -73,7 +83,7 @@ export const ROOMS: Record<RoomId, Room> = {
     id: 'r6', name: { ko: '2층 복도', en: 'Upstairs hallway', ar: 'ممر الطابق الثاني' }, row: 1, rect: rect(622, 780, 345, 592),
     floor: [558 / 1024, 588 / 1024],
     // 복도 앞 → 복도 끝 → 끝에 있는 계단 아래 → 계단 위 (안쪽으로 올라가 사라짐)
-    stairs: { key: '1-0', v0: 586 / 1024, v1: 345 / 1024, pts: [{ x: 0.76, y: 0.86, size: 0.232 }, { x: 0.62, y: 0.62, size: 0.115 }, { x: 0.655, y: 0.46, size: 0.055 }, { x: 0.65, y: 0.3, size: 0.04 }, { x: 0.64, y: 0.2, size: 0.03 }] },
+    stairs: { key: '1-0', end: 0.83, x: [0.62, 0.69], pts: [{ x: 0.660, y: 0.8600, size: 0.232 }, { x: 0.658, y: 0.4680, size: 0.058 }, { x: 0.657, y: 0.4435, size: 0.055, step: true }, { x: 0.656, y: 0.4247, size: 0.054, step: true }, { x: 0.656, y: 0.4074, size: 0.053, step: true }, { x: 0.655, y: 0.3912, size: 0.051, step: true }, { x: 0.654, y: 0.3755, size: 0.050, step: true }, { x: 0.653, y: 0.3624, size: 0.049, step: true }, { x: 0.653, y: 0.3493, size: 0.048, step: true }, { x: 0.652, y: 0.3388, size: 0.047, step: true }, { x: 0.651, y: 0.3252, size: 0.046, step: true }, { x: 0.651, y: 0.3148, size: 0.044, step: true }, { x: 0.650, y: 0.3022, size: 0.043, step: true }, { x: 0.649, y: 0.2928, size: 0.042, step: true }, { x: 0.649, y: 0.2812, size: 0.041, step: true }, { x: 0.648, y: 0.2723, size: 0.040, step: true }, { x: 0.647, y: 0.2614, size: 0.039, step: true }, { x: 0.646, y: 0.2525, size: 0.037, step: true }, { x: 0.646, y: 0.2451, size: 0.036, step: true }, { x: 0.645, y: 0.2352, size: 0.035, step: true }] },
     spots: [{ id: 'runner', x: 0.5, y: 0.6, size: 0.115, surface: 'floor' }, { id: 'door-l', x: 0.22, y: 0.72, size: 0.17, surface: 'window' }, { id: 'door-r', x: 0.8, y: 0.71, size: 0.16, surface: 'window' }, { id: 'floor', x: 0.5, y: 0.85, size: 0.225, surface: 'floor' }],
   },
   r10: {
@@ -102,8 +112,8 @@ export const ROOMS: Record<RoomId, Room> = {
     id: 'r7', name: { ko: '계단', en: 'Stairs', ar: 'الدرج' }, row: 2, rect: rect(622, 775, 625, 882),
     floor: [858 / 1024, 880 / 1024],
     // 바닥 → 첫 계단 앞 → 층계참 (안쪽으로 올라감) → 왼쪽 위 계단 (옆으로 올라가 그림 밖으로)
-    stairs: { key: '2-1', v0: 872 / 1024, v1: 625 / 1024, pts: [{ x: 0.59, y: 0.86, size: 0.232 }, { x: 0.62, y: 0.705, size: 0.17 }, { x: 0.66, y: 0.405, size: 0.1 }, { x: 0.47, y: 0.345, size: 0.095 }, { x: 0.2, y: 0.18, size: 0.095 }, { x: -0.08, y: 0.0, size: 0.095 }] },
-    spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.415] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
+    stairs: { key: '2-1', end: 0.855, x: [0.36, 0.95], pts: [{ x: 0.620, y: 0.8600, size: 0.232 }, { x: 0.620, y: 0.7200, size: 0.180 }, { x: 0.620, y: 0.6650, size: 0.168, step: true }, { x: 0.625, y: 0.6220, size: 0.157, step: true }, { x: 0.629, y: 0.5836, size: 0.147, step: true }, { x: 0.633, y: 0.5480, size: 0.138, step: true }, { x: 0.637, y: 0.5170, size: 0.129, step: true }, { x: 0.640, y: 0.4890, size: 0.122, step: true }, { x: 0.643, y: 0.4640, size: 0.116, step: true }, { x: 0.646, y: 0.4427, size: 0.110, step: true }, { x: 0.648, y: 0.4244, size: 0.105, step: true }, { x: 0.650, y: 0.4040, size: 0.100, step: true }, { x: 0.470, y: 0.3980, size: 0.096, side: true }, { x: 0.415, y: 0.3880, size: 0.095, side: true }, { x: 0.378, y: 0.3560, size: 0.095, step: true }, { x: 0.342, y: 0.3240, size: 0.095, step: true }, { x: 0.307, y: 0.2920, size: 0.095, step: true }, { x: 0.274, y: 0.2620, size: 0.095, step: true }, { x: 0.237, y: 0.2300, size: 0.095, step: true }, { x: 0.199, y: 0.1965, size: 0.095, step: true }, { x: 0.160, y: 0.1620, size: 0.095, step: true }, { x: 0.118, y: 0.1250, size: 0.095, step: true }, { x: 0.070, y: 0.0820, size: 0.095, step: true }, { x: 0.026, y: 0.0405, size: 0.095, step: true }, { x: -0.080, y: 0.0000, size: 0.095, step: true }] },
+    spots: [{ id: 'bench', x: 0.8, y: 0.36, size: 0.07, surface: 'window', base: [0.72, 0.404] }, { id: 'step', x: 0.7, y: 0.66, size: 0.14, surface: 'floor' }, { id: 'sunbeam', x: 0.42, y: 0.78, size: 0.2, surface: 'floor' }],
   },
   r4: {
     id: 'r4', name: { ko: '부엌', en: 'Kitchen', ar: 'المطبخ' }, row: 2, rect: rect(790, 978, 625, 882),
