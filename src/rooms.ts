@@ -69,7 +69,7 @@ export const ROOMS: Record<RoomId, Room> = {
   r9: {
     id: 'r9', name: { ko: '옥상', en: 'Rooftop', ar: 'السطح' }, row: 0, rect: rect(598, 812, 85, 300),
     floor: [268 / 1024, 298 / 1024],
-    spots: [{ id: 'ledge', x: 0.42, y: 0.5, size: 0.075, surface: 'window', base: [0.4, 0.6] }, { id: 'chair', x: 0.6, y: 0.53, size: 0.075, surface: 'soft', base: [0.56, 0.63] }, { id: 'tiles', x: 0.36, y: 0.71, size: 0.17, surface: 'floor' }, { id: 'floor', x: 0.55, y: 0.84, size: 0.215, surface: 'floor' }],
+    spots: [{ id: 'ledge', x: 0.495, y: 0.495, size: 0.095, surface: 'window', base: [0.495, 0.67] }, { id: 'chair', x: 0.6, y: 0.53, size: 0.075, surface: 'soft', base: [0.56, 0.63] }, { id: 'tiles', x: 0.36, y: 0.71, size: 0.17, surface: 'floor' }, { id: 'floor', x: 0.55, y: 0.84, size: 0.215, surface: 'floor' }],
   },
   r3: {
     id: 'r3', name: { ko: '샤이카 방', en: "Shaikha's room", ar: 'غرفة شيخة' }, row: 1, rect: rect(185, 405, 345, 592),
