@@ -1,5 +1,5 @@
 // 소풍 풀밭의 나비와 반딧불 (new_plan.md 5.2). 진주 위에 직접 그린다.
-// 해가 있을 때는 나비 두 마리, 어두울 때는 반딧불이 날아다닌다. 진주가 나비 쫓기를 하면 한 마리가 머리 위로 온다.
+// 해가 있을 때는 나비 두 마리(진짜 나비 사진), 어두울 때는 반딧불이 날아다닌다. 진주가 나비 쫓기를 하면 한 마리가 머리 위로 온다.
 
 import type { Rect } from './renderer'
 import type { LightSlot } from './time'
@@ -12,14 +12,17 @@ interface Flyer {
   /** 다음 목적지를 고를 화면 시각 */
   next: number
   phase: number
-  color: string
-  edge: string
+  /** 나비 그림의 몇 번째 칸 (0 호랑나비붙이, 1 노랑나비) */
+  kind: number
 }
 
-const COLORS: [string, string][] = [
-  ['#f6a5c0', '#b8446f'],
-  ['#ffe08a', '#c98a1f'],
-]
+// 진짜 나비 사진 두 장 (위에서 본 모습, 몸통이 가운데). 칸 하나가 200 x 144 (tools: assets-raw/ui/butterflies.png에서 잘라 냄)
+const SHEET = new Image()
+SHEET.src = '/assets/ui/butterflies.webp'
+const CELL_W = 200
+const CELL_H = 144
+/** 몸통 폭 (칸 너비 대비). 날갯짓할 때 몸통은 줄이지 않는다 */
+const BODY = 0.07
 
 export function createButterflies(canvas: HTMLCanvasElement) {
   const g = canvas.getContext('2d')
@@ -27,7 +30,7 @@ export function createButterflies(canvas: HTMLCanvasElement) {
   let h = 1
   let dpr = 1
   let lastTs = 0
-  const flyers: Flyer[] = COLORS.map(([color, edge], i) => ({ x: 0.3 + i * 0.4, y: 0.45, tx: 0.5, ty: 0.5, next: 0, phase: i * 2, color, edge }))
+  const flyers: Flyer[] = [0, 1].map((i) => ({ x: 0.3 + i * 0.4, y: 0.45, tx: 0.5, ty: 0.5, next: 0, phase: i * 2, kind: i }))
   const glow = Array.from({ length: 14 }, (_, i) => ({ x: ((i * 37) % 100) / 100, y: 0.45 + (((i * 53) % 45) / 100), phase: i * 1.7 }))
 
   function resize(cssW: number, cssH: number) {
@@ -39,29 +42,29 @@ export function createButterflies(canvas: HTMLCanvasElement) {
   }
 
   function butterfly(f: Flyer, ts: number) {
-    if (!g) return
-    const s = Math.max(9, Math.min(w, h) * 0.02)
-    const flap = 0.25 + 0.75 * Math.abs(Math.sin(ts / 75 + f.phase))
+    if (!g || !SHEET.complete || !SHEET.naturalWidth) return
+    const dw = Math.max(26, Math.min(w, h) * 0.05)
+    const dh = (dw * CELL_H) / CELL_W
+    // 날갯짓: 날개를 몸통 쪽으로 접었다 편다. 가끔은 날개를 편 채 미끄러지듯 난다
+    const glide = Math.sin(ts / 1400 + f.phase * 3) > 0.7
+    const flap = glide ? 0.9 + 0.1 * Math.sin(ts / 300) : 0.12 + 0.88 * Math.abs(Math.sin(ts / 60 + f.phase))
+    const sy = f.kind * CELL_H
+    const half = CELL_W / 2
     g.save()
     g.translate(f.x * w, f.y * h)
     g.rotate(Math.max(-0.5, Math.min(0.5, (f.tx - f.x) * 2)))
+    // 접힌 날개는 빛을 덜 받아 조금 어둡다
+    g.globalAlpha = 0.8 + 0.2 * flap
     for (const side of [-1, 1]) {
       g.save()
-      g.scale(side * flap, 1)
-      g.beginPath()
-      g.ellipse(s * 0.62, -s * 0.3, s * 0.62, s * 0.48, -0.5, 0, 6.28)
-      g.ellipse(s * 0.48, s * 0.42, s * 0.42, s * 0.36, 0.5, 0, 6.28)
-      g.fillStyle = f.color
-      g.fill()
-      g.lineWidth = 1.2
-      g.strokeStyle = f.edge
-      g.stroke()
+      g.scale(flap, 1)
+      if (side < 0) g.drawImage(SHEET, 0, sy, half, CELL_H, -dw / 2, -dh / 2, dw / 2, dh)
+      else g.drawImage(SHEET, half, sy, half, CELL_H, 0, -dh / 2, dw / 2, dh)
       g.restore()
     }
-    g.beginPath()
-    g.ellipse(0, 0, s * 0.09, s * 0.5, 0, 0, 6.28)
-    g.fillStyle = '#4a3328'
-    g.fill()
+    g.globalAlpha = 1
+    const bw = CELL_W * BODY
+    g.drawImage(SHEET, half - bw / 2, sy, bw, CELL_H, (-dw * BODY) / 2, -dh / 2, dw * BODY, dh)
     g.restore()
   }
 
