@@ -4,9 +4,10 @@ import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
 import { sceneFor } from './roomCat'
 import { route } from './house'
 import { PICNIC, ROOMS, ROOM_IDS } from './rooms'
-import { endPicnic, startPicnic, startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
+import { endPicnic, exercise, startPicnic, startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
 
 const HOUR = 3600_000
+const SEC = 1000
 
 /** 바레인 시각 h시의 ms (2026-12-02) */
 function bahrain(h: number, m = 0) {
@@ -357,6 +358,56 @@ describe('우다다', () => {
     cat = advance(cat, cat.until)
     expect(cat.zoom).toBeUndefined()
     for (let seed = 1; seed <= 10; seed++) watch(advance(initCat(bahrain(0), seed), bahrain(0) + 60_000), bahrain(0) + 60_000, 4, 5, (c) => expect(c.zoom).toBeUndefined())
+  })
+})
+
+describe('운동', () => {
+  const noon = bahrain(12)
+  const lively = (seed: number) => ({ ...initCat(noon, seed), needs: { food: 0.9, energy: 0.9, fun: 0.5, clean: 0.9 } })
+
+  it('집 안 곳곳을 여러 층으로 이어 달린 뒤 앉는다', () => {
+    const floors = new Set<number>()
+    for (let seed = 1; seed <= 6; seed++) {
+      let { cat, reply } = exercise(lively(seed), noon)
+      expect(reply).toBe('ok')
+      const rooms = new Set<string>()
+      let t = noon
+      while (cat.zoom) {
+        expect(cat.act).toBe('run')
+        const w = whereNow(cat, t)
+        rooms.add(w.room)
+        floors.add(ROOMS[w.room].row)
+        t += 100
+        cat = advance(cat, t)
+      }
+      expect(rooms.size).toBeGreaterThanOrEqual(4)
+      expect(cat.act).toBe('sit')
+    }
+    expect(floors.size).toBeGreaterThanOrEqual(2)
+  })
+
+  it('자고 있으면 깨우고, 지쳤으면 못 한다', () => {
+    const asleep = { ...lively(2), act: 'sleep' as const, until: noon + HOUR }
+    expect(exercise(asleep, noon).reply).toBe('woke')
+    expect(exercise({ ...lively(2), needs: { food: 0.9, energy: 0.05, fun: 0.5, clean: 0.9 } }, noon).reply).toBe('tired')
+  })
+
+  it('소풍 중에는 풀밭을 이리저리 달린다', () => {
+    let cat = startPicnic(lively(4), noon)
+    cat = advance(cat, noon + 20 * SEC)
+    const r = exercise(cat, noon + 20 * SEC)
+    expect(r.reply).toBe('ok')
+    cat = r.cat
+    const xs: number[] = []
+    let t = noon + 20 * SEC
+    while (cat.zoom) {
+      expect(cat.walk?.dest.room).toBe(PICNIC)
+      xs.push(cat.walk!.dest.x)
+      t += 100
+      cat = advance(cat, t)
+    }
+    expect(xs.length).toBeGreaterThanOrEqual(6)
+    expect(cat.picnic).toBeDefined()
   })
 })
 

@@ -14,6 +14,7 @@ import {
   bathing,
   call,
   endPicnic,
+  exercise,
   feed,
   giveTreat,
   giveWater,
@@ -205,8 +206,8 @@ const title = el('div', 'bar-title', bar)
 
 // 돌봄 버튼 (new_plan.md 5장)
 const careRow = el('div', 'care', bar)
-type CareId = 'food' | 'water' | 'treat' | 'play' | 'brush' | 'bath' | 'picnic'
-const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', brush: '🪮', bath: '🛁', picnic: '🧺' }
+type CareId = 'food' | 'water' | 'treat' | 'play' | 'run' | 'brush' | 'bath' | 'picnic'
+const CARE_ICON: Record<CareId, string> = { food: '🍚', water: '💧', treat: '🐟', play: '🪶', run: '🐾', brush: '🪮', bath: '🛁', picnic: '🧺' }
 const careButtons = {} as Record<CareId, HTMLButtonElement>
 for (const id of Object.keys(CARE_ICON) as CareId[]) {
   const b = el('button', 'care-btn', careRow)
@@ -396,6 +397,18 @@ careButtons.treat.addEventListener('click', () => {
 careButtons.play.addEventListener('click', () => {
   if (isToy(mode)) return endMode()
   toyMenu.hidden = !toyMenu.hidden
+})
+// 운동: 집 안 곳곳(소풍 중이면 풀밭)을 뛰어다닌다
+careButtons.run.addEventListener('click', () => {
+  toyMenu.hidden = true
+  endMode()
+  const r = exercise(cat, gameNow())
+  cat = r.cat
+  if (r.reply === 'woke') return woke()
+  if (r.reply === 'tired') return showToast(t('toast.tired'))
+  if (r.reply !== 'ok') return
+  follow = true
+  showToast(t('toast.run'))
 })
 careButtons.brush.addEventListener('click', () => {
   toyMenu.hidden = true
@@ -663,6 +676,7 @@ function drawCareLabels() {
     play: isToy(mode) ? t('care.done') : t('care.play'),
     brush: mode === 'brush' ? t('care.done') : t('care.brush'),
     bath: mode === 'bath' ? t('care.done') : t('care.bath'),
+    run: t('care.run'),
     picnic: t('care.picnic'),
   }
   for (const id of Object.keys(careButtons) as CareId[]) {
@@ -707,7 +721,8 @@ function tick(ts: number) {
   cat = advance(cat, now)
   const w = whereNow(cat, now)
   houseCat.draw(w, ts, houseView.clientWidth)
-  if (cat.zoom) preloadRooms(ROOMS[w.room].row)
+  // 우다다와 운동 중에는 방이 자주 바뀐다 (운동은 다른 층으로도 간다)
+  if (cat.zoom) preloadRooms(cat.zoom.wide ? null : ROOMS[w.room].row)
   if (follow && w.room !== viewRoom) showRoom(w.room)
   const pos = roomCat.draw(cat, now, viewRoom, ts)
   // 욕조 앞벽은 진주가 욕조 안에 있을 때만 진주를 가린다 (욕조 앞 바닥을 지날 때는 가리면 안 된다)
@@ -753,10 +768,10 @@ function tick(ts: number) {
 
 /** 우다다 중에는 방이 1~2초마다 바뀐다: 그 층의 방 그림을 미리 받아 둔다 */
 const preloaded = new Set<string>()
-function preloadRooms(row: number) {
+function preloadRooms(row: number | null) {
   for (const id of ROOM_IDS) {
     const src = `/assets/bg/${id}-${slot}.webp`
-    if (ROOMS[id].row !== row || preloaded.has(src)) continue
+    if ((row !== null && ROOMS[id].row !== row) || preloaded.has(src)) continue
     preloaded.add(src)
     new Image().src = src
   }

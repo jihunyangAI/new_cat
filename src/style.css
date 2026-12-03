@@ -882,7 +882,7 @@ body {
   cursor: pointer;
 }
 
-.bar.is-picnic .care {
+.bar.is-picnic .care-btn:not([data-care='run']) {
   display: none;
 }
 

@@ -21,6 +21,8 @@ export const STRINGS = {
   'hint.bathSoap': { ko: '문질러서 거품을 내 줘', en: 'Rub Pearl to make foam', ar: 'افركي لؤلؤة بالصابون' },
   'hint.bathRinse': { ko: '이제 물로 헹궈 줘', en: 'Now rinse her with water', ar: 'الحين غسليها بالماي' },
   'toast.bathDone': { ko: '다 됐다! 뽀송뽀송 ✨', en: 'All done! Squeaky clean ✨', ar: 'خلصنا! نظيفة ✨' },
+  'care.run': { ko: '운동', en: 'Exercise', ar: 'رياضة' },
+  'toast.run': { ko: '진주야, 달려! 🐾', en: 'Run, Pearl, run! 🐾', ar: 'اركضي يا لؤلؤة! 🐾' },
   'care.picnic': { ko: '소풍', en: 'Picnic', ar: 'كشتة' },
   'picnic.home': { ko: '집으로 돌아가기', en: 'Go home', ar: 'نرجع البيت' },
   'toast.picnic': { ko: '소풍 왔다! 🦋', en: 'Picnic time! 🦋', ar: 'طلعنا كشتة! 🦋' },

@@ -65,7 +65,8 @@ export interface Cat {
   /** 소풍 중: 나온 시각 */
   picnic?: { since: number }
   /** 우다다 중: 지금 달리는 것까지 쳐서 남은 구간 수와, 바로 앞에 떠난 방 */
-  zoom?: { left: number; from: RoomId }
+  /** 이어 달리기 (우다다, 운동). wide: 운동이라 다른 층으로도 자주 간다 */
+  zoom?: { left: number; from: RoomId; wide?: boolean }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
   begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
@@ -332,19 +333,25 @@ function baseOf(p: Place): { x: number; y: number } | undefined {
 
 /** 우다다에서 다음에 달려갈 곳: 주로 같은 층의 다른 방. 방금 떠난 방으로는 되도록 되돌아가지 않는다.
  *  방을 가로지르는 길 위에서 멈추므로 다음 구간으로 바로 이어 달린다 */
-function zoomDest(here: RoomId, from: RoomId | null, rng: Rng): Place {
-  const others = ROOM_IDS.filter((r) => r !== here)
-  const level = others.filter((r) => ROOMS[r].row === ROOMS[here].row)
-  const pool = level.length === 0 || rng() < 0.1 ? others : level
+function zoomDest(here: Place, from: RoomId | null, wide: boolean, rng: Rng): Place {
+  // 풀밭: 멀리 떨어진 곳으로 가로질러 달린다
+  if (here.room === PICNIC) {
+    let x = between(rng, 0.2, 0.8)
+    if (Math.abs(x - here.x) < 0.3) x = here.x < 0.5 ? between(rng, here.x + 0.3, 0.8) : between(rng, 0.2, here.x - 0.3)
+    return { room: PICNIC, x, y: between(rng, 0.7, 0.9) }
+  }
+  const others = ROOM_IDS.filter((r) => r !== here.room)
+  const level = others.filter((r) => ROOMS[r].row === ROOMS[here.room].row)
+  const pool = level.length === 0 || rng() < (wide ? 0.45 : 0.1) ? others : level
   const fresh = pool.filter((r) => r !== from)
   const room = pickWeighted(rng, fresh.length ? fresh : pool, () => 1)
   return { room, x: between(rng, 0.25, 0.75), y: WALK_Y }
 }
 
 /** 우다다 한 구간. left: 이 구간까지 쳐서 남은 구간 수. 마지막에는 앉아서 숨을 고른다 */
-function zooming(base: Cat, left: number, from: RoomId | null, rng: Rng): Cat {
-  const dest = zoomDest(base.place.room, from, rng)
-  return { ...going(base, dest, true, 'sit', between(rng, 12, 25) * SEC), zoom: { left, from: base.place.room } }
+function zooming(base: Cat, left: number, from: RoomId | null, rng: Rng, wide = false): Cat {
+  const dest = zoomDest(base.place, from, wide, rng)
+  return { ...going(base, dest, true, 'sit', between(rng, 12, 25) * SEC), zoom: { left, from: base.place.room, wide } }
 }
 
 function going(base: Cat, dest: Place, run: boolean, then: StillAct, thenFor: number): Cat {
@@ -423,7 +430,7 @@ function next(cat: Cat, t: number): Cat {
   if (cat.walk) {
     const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed, picnic: cat.picnic }
     // 우다다: 쉬지 않고 다음 방으로 (지치면 그만둔다)
-    if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng)
+    if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng, cat.zoom.wide)
     let then = cat.walk.then
     let ms = cat.walk.thenFor
     if (then === 'eat') {
@@ -529,6 +536,8 @@ function picnicNext(base: Cat, cat: Cat, t: number, rng: Rng): Cat {
   const ms = (a: StillAct) => (a === 'sleep' ? between(rng, 40, 90) : a === 'loaf' ? between(rng, 20, 45) : between(rng, 10, 22)) * SEC
   // 도착해서 둘러본 뒤에는 먼저 나비를 쫓는다
   if (t - cat.picnic!.since < 12 * SEC) return doing(base, 'play', ms('play'))
+  // 가끔은 신이 나서 풀밭을 이리저리 뛰어다닌다
+  if (cat.act !== 'sleep' && base.needs.energy > 0.25 && rng() < 0.18) return zooming(base, 3 + Math.floor(rng() * 3), null, rng)
   if (cat.act !== 'sleep' && rng() < 0.35) {
     let a = act(base.place)
     if (a === cat.act) a = a === 'sit' ? (soft(base.place) ? 'groom' : 'play') : 'sit'
@@ -545,6 +554,18 @@ export function startZoom(cat: Cat, now: number): Cat {
   const rng = rngFrom(cat.seed)
   const seed = Math.floor(rng() * 0xffffffff)
   return zooming(fresh(advance(cat, now), now, seed), 5, null, rng)
+}
+
+/** 운동 (돌봄 버튼): 집 안 곳곳을 층을 오가며 이어 달린다. 소풍 중이면 풀밭을 이리저리 달린다 */
+export function exercise(cat: Cat, now: number): { cat: Cat; reply: Reply } {
+  cat = advance(cat, now)
+  if (cat.act === 'sleep') return { cat: wake(cat, now), reply: 'woke' }
+  if (eating(cat) || bathing(cat)) return { cat, reply: 'busy' }
+  if (needsAt(cat, now).energy < 0.12) return { cat, reply: 'tired' }
+  if (cat.zoom) return { cat, reply: 'ok' }
+  const rng = rngFrom(cat.seed)
+  const seed = Math.floor(rng() * 0xffffffff)
+  return { cat: zooming(fresh(cat, now, seed), 6 + Math.floor(rng() * 3), null, rng, true), reply: 'ok' }
 }
 
 /** 욕조에서 나온다: 몸을 턴다. 거품을 낸 만큼은 깨끗해진다 */
