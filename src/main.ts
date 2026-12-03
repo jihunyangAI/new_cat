@@ -9,6 +9,7 @@ import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
 import { Loop, SOUNDS, play, setMuted, suspendAudio, unlockAudio } from './sound'
 import { createButterflies } from './picnic'
+import { currentWeather, hijri, pickLine, type Line } from './chatter'
 import { PICNIC, ROOMS, ROOM_IDS, START_ROOM, type RoomId } from './rooms'
 import {
   advance,
@@ -142,6 +143,9 @@ roomFront.hidden = true
 // 거품과 물줄기 (진주 위에 그린다)
 const fxCanvas = el('canvas', 'room-canvas', roomBoard)
 const fx = createFx(fxCanvas)
+// 진주의 혼잣말 말풍선 (chatter.ts). 진주 머리 위를 따라다닌다
+const bubble = el('div', 'bubble', roomBoard)
+bubble.hidden = true
 // 나비와 반딧불
 const butterflyCanvas = el('canvas', 'butterflies', roomView)
 const butterflies = createButterflies(butterflyCanvas)
@@ -753,10 +757,14 @@ function tick(ts: number) {
     butterflies.draw(ts, slot, b && { x: b.x + at.left - v.left, y: b.y + at.top - v.top, w: b.w, h: b.h }, cat.act === 'play')
   }
   shaikha.draw(viewRoom === PICNIC && cat.picnic && slot ? shaikhaAt(cat.picnic.since, now) : null, meadowAt, slot ?? 'day')
+  drawBubble(now, w.room === viewRoom)
   // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
   if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = {
     // 확인용: 진주를 그 방의 그 자리로 걸어가게 한다
     // 확인용: 지금 있는 자리에서 바로 잠든다
+    say: () => {
+      nextChat = 0
+    },
     nap: () => {
       const at = gameNow()
       cat = { ...advance(cat, at), act: 'sleep', walk: undefined, since: at, until: at + 30 * 60_000 }
@@ -916,6 +924,62 @@ function placeRoom() {
   else roomCat.resize(boardW, imgH)
   fx.resize(boardW, imgH)
 }
+
+// ---- 혼잣말 ----
+// 가끔(1~3분에 한 번) 진주가 가만히 있을 때 머리 위에 말풍선을 띄운다. 자거나 먹거나 목욕 중에는 말하지 않는다
+const QUIET: string[] = ['sleep', 'eat', 'drink', 'treat', 'bath', 'shake', 'toy', 'beg', 'wake']
+const BUBBLE_MS = 7000
+let bubbleLine: Line | null = null
+let bubbleUntil = 0
+let nextChat = Date.now() + 25_000 * (debugRun ? 0.2 : 1)
+const recentLines: string[] = []
+
+function drawBubble(now: number, here: boolean) {
+  const t0 = Date.now()
+  if (bubbleLine && t0 > bubbleUntil) {
+    bubbleLine = null
+    bubble.classList.remove('is-on')
+  }
+  const calm = here && !cat.walk && !QUIET.includes(cat.act)
+  if (!bubbleLine && calm && t0 > nextChat && !document.hidden) {
+    const c = bahrainClock(new Date(now))
+    const line = pickLine({ year: c.year, month: c.month, day: c.day, hour: c.hour, ...hijri(new Date(now)), weather: currentWeather(), picnic: !!cat.picnic }, Math.random, recentLines)
+    recentLines.push(line.en)
+    if (recentLines.length > 12) recentLines.shift()
+    bubbleLine = line
+    bubbleUntil = t0 + BUBBLE_MS
+    nextChat = t0 + (60 + Math.random() * 120) * 1000
+    bubble.textContent = line[getLang()]
+    bubble.hidden = false
+    bubble.classList.add('is-on')
+  }
+  if (!bubbleLine) {
+    if (!bubble.classList.contains('is-on') && !bubble.hidden && t0 > bubbleUntil + 400) bubble.hidden = true
+    return
+  }
+  const b = roomCat.body()
+  if (!b || !here) {
+    bubble.classList.remove('is-on')
+    bubbleLine = null
+    return
+  }
+  // 화면 밖으로 나가지 않게 말풍선을 옆으로 민다. 꼬리는 진주 머리를 가리킨다
+  const at = roomBoard.getBoundingClientRect()
+  const v = roomView.getBoundingClientRect()
+  const cx = b.x + b.w / 2
+  const half = bubble.offsetWidth / 2
+  const lo = v.left - at.left + half + 8
+  const hi = v.right - at.left - half - 8
+  const x = lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, cx))
+  bubble.style.left = `${x}px`
+  bubble.style.top = `${Math.max(v.top - at.top + bubble.offsetHeight + 12, b.y + b.h * 0.12)}px`
+  bubble.style.setProperty('--tail', `${Math.min(half - 14, Math.max(14 - half, cx - x))}px`)
+}
+onLang(() => {
+  if (bubbleLine) bubble.textContent = bubbleLine[getLang()]
+})
+// 날씨는 미리 받아 둔다
+currentWeather()
 
 new ResizeObserver(placeRoom).observe(roomView)
 onLang(drawTexts)

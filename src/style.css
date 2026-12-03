@@ -914,3 +914,48 @@ body {
   opacity: 1;
   pointer-events: auto;
 }
+
+/* 진주의 혼잣말 말풍선: 진주 머리 위. 꼬리(--tail)는 진주 쪽을 가리킨다 */
+.bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: max-content;
+  max-width: min(260px, 70vw);
+  padding: 9px 13px;
+  border-radius: 16px;
+  background: rgb(255 252 246 / 0.95);
+  color: #3b2f27;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px)) scale(0.85);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--tail, 0px) - 8px);
+  bottom: -7px;
+  width: 16px;
+  height: 8px;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.bubble.is-on {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - 12px)) scale(1);
+}
+
+.bubble[hidden] {
+  display: none;
+}
