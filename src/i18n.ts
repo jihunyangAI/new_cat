@@ -62,6 +62,7 @@ export const STRINGS = {
 export type StringKey = keyof typeof STRINGS
 
 const STORE_KEY = 'pearl.lang'
+export const DEFAULT_LANG: Lang = 'ar'
 
 function isLang(v: unknown): v is Lang {
   return v === 'ko' || v === 'ar' || v === 'en'
@@ -81,9 +82,10 @@ function initialLang(): Lang {
     const saved = localStorage.getItem(STORE_KEY)
     if (isLang(saved)) return saved
   } catch {
-    // 저장소를 못 쓰는 브라우저: 기기 언어로
+    // 저장소를 못 쓰는 브라우저: 기본 언어로
   }
-  return pickLang(typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language])
+  // 기본은 바레인 아랍어 (2026-12-04 사용자 요청). 설정에서 고른 언어가 있으면 그 언어
+  return DEFAULT_LANG
 }
 
 let lang: Lang = initialLang()
