@@ -567,13 +567,12 @@ body {
 }
 
 .tool[data-tool='brush']::after {
-  width: 64px;
+  width: 66px;
   height: 62px;
-  /* 그림은 솔이 위를 보고 누워 있다. 위아래로 뒤집어 솔이 진주 쪽(아래)을 향하게 하고,
-     솔 한가운데가 손가락이나 마우스 끝에 오게 놓는다 */
-  left: -21px;
-  top: -42px;
-  transform: scaleY(-1);
+  /* 위에서 쥐고 빗는 모양: 나무 등이 보이고 솔은 아래(진주 쪽), 손잡이는 오른쪽 아래.
+     솔 끝 한가운데가 손가락이나 마우스 끝에 오게 놓는다 (assets-raw/ui/brush-down.png) */
+  left: -18px;
+  top: -37px;
   background-image: url(/assets/ui/brush.png);
 }
 
