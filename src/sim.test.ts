@@ -4,7 +4,7 @@ import { AMBIENT, CLIP_META, allClipIds, clipsFor } from './clips'
 import { sceneFor } from './roomCat'
 import { route } from './house'
 import { PICNIC, ROOMS, ROOM_IDS } from './rooms'
-import { endPicnic, exercise, startPicnic, startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
+import { endPicnic, exercise, setPicnicSpan, startPicnic, startZoom, HOP_MS, advance, initCat, walkPhase, walkTo, whereNow, type Cat } from './sim'
 
 const HOUR = 3600_000
 const SEC = 1000
@@ -342,11 +342,11 @@ describe('우다다', () => {
     let t = evening
     while (cat.zoom) {
       const prev = cat
-      expect(cat.act).toBe('run')
+      expect(cat.act === 'run' || (cat.act === 'sit' && cat.zoom.perch)).toBe(true)
       rooms.add(whereNow(cat, t).room)
       t += 100
       cat = advance(cat, t)
-      if (cat.zoom && cat.since !== prev.since) legs++
+      if (cat.zoom && cat.act === 'run' && cat.since !== prev.since) legs++
     }
     expect(legs).toBe(5)
     expect(rooms.size).toBeGreaterThanOrEqual(3)
@@ -367,23 +367,27 @@ describe('운동', () => {
 
   it('집 안 곳곳을 여러 층으로 이어 달린 뒤 앉는다', () => {
     const floors = new Set<number>()
+    const perched = new Set<string>()
     for (let seed = 1; seed <= 6; seed++) {
       let { cat, reply } = exercise(lively(seed), noon)
       expect(reply).toBe('ok')
       const rooms = new Set<string>()
       let t = noon
       while (cat.zoom) {
-        expect(cat.act).toBe('run')
+        expect(cat.act === 'run' || (cat.act === 'sit' && cat.zoom.perch)).toBe(true)
+        if (cat.walk?.dest.spot) perched.add(cat.walk.dest.spot)
         const w = whereNow(cat, t)
         rooms.add(w.room)
         floors.add(ROOMS[w.room].row)
         t += 100
         cat = advance(cat, t)
       }
-      expect(rooms.size).toBeGreaterThanOrEqual(4)
+      expect(rooms.size).toBeGreaterThanOrEqual(3)
       expect(cat.act).toBe('sit')
     }
     expect(floors.size).toBeGreaterThanOrEqual(2)
+    // 소파, 침대, 의자 같은 가구 위로도 뛰어오른다
+    expect(perched.size).toBeGreaterThanOrEqual(3)
   })
 
   it('자고 있으면 깨우고, 지쳤으면 못 한다', () => {
@@ -401,13 +405,37 @@ describe('운동', () => {
     const xs: number[] = []
     let t = noon + 20 * SEC
     while (cat.zoom) {
-      expect(cat.walk?.dest.room).toBe(PICNIC)
-      xs.push(cat.walk!.dest.x)
+      expect(whereNow(cat, t).room).toBe(PICNIC)
+      if (cat.walk && cat.walk.dest.x !== xs[xs.length - 1]) xs.push(cat.walk.dest.x)
       t += 100
       cat = advance(cat, t)
     }
     expect(xs.length).toBeGreaterThanOrEqual(6)
+    // 풀밭 양쪽 끝까지 간다
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.45)
     expect(cat.picnic).toBeDefined()
+  })
+})
+
+describe('운동 (넓은 화면의 소풍)', () => {
+  it('가운데 9:16 밖의 풀밭까지 달린다', () => {
+    const noon = bahrain(12)
+    setPicnicSpan(-0.7, 1.7)
+    try {
+      let cat = startPicnic({ ...initCat(noon, 5), needs: { food: 0.9, energy: 0.9, fun: 0.5, clean: 0.9 } }, noon)
+      cat = advance(cat, noon + 20 * SEC)
+      cat = exercise(cat, noon + 20 * SEC).cat
+      const xs: number[] = []
+      for (let t = noon + 20 * SEC; cat.zoom; t += 100) {
+        if (cat.walk) xs.push(cat.walk.dest.x)
+        cat = advance(cat, t)
+      }
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(-0.7)
+      expect(Math.max(...xs)).toBeLessThanOrEqual(1.7)
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1.2)
+    } finally {
+      setPicnicSpan(0.1, 0.9)
+    }
   })
 })
 
@@ -423,10 +451,10 @@ describe('소풍', () => {
         cat = advance(cat, t)
         expect(whereNow(cat, t).room).toBe(PICNIC)
         const pos = sceneFor(cat, t, PICNIC)!.pos
-        expect(pos.x).toBeGreaterThan(0.15)
-        expect(pos.x).toBeLessThan(0.85)
+        expect(pos.x).toBeGreaterThan(0.08)
+        expect(pos.x).toBeLessThan(0.92)
         expect(pos.y).toBeGreaterThan(0.6)
-        expect(pos.y).toBeLessThan(0.9)
+        expect(pos.y).toBeLessThan(0.94)
         acts.add(cat.act)
         if (!cat.walk) spots.add(cat.place.spot)
       }

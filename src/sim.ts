@@ -66,7 +66,7 @@ export interface Cat {
   picnic?: { since: number }
   /** 우다다 중: 지금 달리는 것까지 쳐서 남은 구간 수와, 바로 앞에 떠난 방 */
   /** 이어 달리기 (우다다, 운동). wide: 운동이라 다른 층으로도 자주 간다 */
-  zoom?: { left: number; from: RoomId; wide?: boolean }
+  zoom?: { left: number; from: RoomId; wide?: boolean; perch?: boolean }
   /** 마지막으로 빈 밥그릇 앞에서 조른 시각 */
   begAt: number
   /** 난수 상태 (다음 결정에 쓴다) */
@@ -334,18 +334,50 @@ function baseOf(p: Place): { x: number; y: number } | undefined {
 /** 우다다에서 다음에 달려갈 곳: 주로 같은 층의 다른 방. 방금 떠난 방으로는 되도록 되돌아가지 않는다.
  *  방을 가로지르는 길 위에서 멈추므로 다음 구간으로 바로 이어 달린다 */
 function zoomDest(here: Place, from: RoomId | null, wide: boolean, rng: Rng): Place {
-  // 풀밭: 멀리 떨어진 곳으로 가로질러 달린다
+  // 풀밭: 화면에 보이는 풀밭 전체를 가로세로로 내달린다. 길게 가로지르기도 하고 짧게 방향을 틀기도 한다
   if (here.room === PICNIC) {
-    let x = between(rng, 0.2, 0.8)
-    if (Math.abs(x - here.x) < 0.3) x = here.x < 0.5 ? between(rng, here.x + 0.3, 0.8) : between(rng, 0.2, here.x - 0.3)
-    return { room: PICNIC, x, y: between(rng, 0.7, 0.9) }
+    const [lo, hi] = picnicSpan
+    const span = hi - lo
+    const far = rng() < 0.65
+    let x = between(rng, lo, hi)
+    const want = far ? span * 0.45 : span * 0.15
+    if (Math.abs(x - here.x) < want) {
+      const right = here.x + want <= hi && (here.x - want < lo || rng() < 0.5)
+      x = right ? between(rng, here.x + want, hi) : between(rng, lo, here.x - want)
+    }
+    return { room: PICNIC, x: Math.min(hi, Math.max(lo, x)), y: between(rng, 0.67, 0.93) }
+  }
+  // 같은 방의 가구(소파, 의자, 침대, 창턱)로 뛰어오르기도 한다
+  const perch = (room: RoomId) => ROOMS[room].spots.filter((s) => s.base && !s.special && s.id !== here.spot)
+  if (rng() < 0.3) {
+    const ps = perch(here.room)
+    if (ps.length) return spotPlace(here.room, pickWeighted(rng, ps, () => 1))
   }
   const others = ROOM_IDS.filter((r) => r !== here.room)
   const level = others.filter((r) => ROOMS[r].row === ROOMS[here.room].row)
   const pool = level.length === 0 || rng() < (wide ? 0.45 : 0.1) ? others : level
   const fresh = pool.filter((r) => r !== from)
   const room = pickWeighted(rng, fresh.length ? fresh : pool, () => 1)
+  // 다른 방으로 달려가서 그 방의 가구 위로 뛰어오르기
+  const ps = perch(room)
+  if (ps.length && rng() < 0.4) return spotPlace(room, pickWeighted(rng, ps, () => 1))
   return { room, x: between(rng, 0.25, 0.75), y: WALK_Y }
+}
+
+/** 풀밭에서 진주가 다닐 수 있는 가로 범위 (방 그림 폭 기준). 넓은 화면에서는 가운데 9:16 밖의 풀밭까지 보인다 */
+let picnicSpan: [number, number] = [0.1, 0.9]
+export function setPicnicSpan(lo: number, hi: number) {
+  picnicSpan = [Math.min(0.1, lo), Math.max(0.9, hi)]
+}
+export function getPicnicSpan(): [number, number] {
+  return picnicSpan
+}
+
+/** 우다다 중 잠깐 멈춰 숨을 고르는 시간: 가구 위에 올라섰을 때, 풀밭에서는 가끔 */
+function zoomPause(dest: Place, rng: Rng): number {
+  if (baseOf(dest)) return between(rng, 1.5, 3.5) * SEC
+  if (dest.room === PICNIC && rng() < 0.3) return between(rng, 1, 2.5) * SEC
+  return 0
 }
 
 /** 우다다 한 구간. left: 이 구간까지 쳐서 남은 구간 수. 마지막에는 앉아서 숨을 고른다 */
@@ -430,7 +462,12 @@ function next(cat: Cat, t: number): Cat {
   if (cat.walk) {
     const here: Cat = { v: 1, place: cat.walk.dest, act: 'sit', since: t, until: t, needs, bowl: cat.bowl, toy: cat.toy, begAt: cat.begAt, seed, picnic: cat.picnic }
     // 우다다: 쉬지 않고 다음 방으로 (지치면 그만둔다)
-    if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng, cat.zoom.wide)
+    if (cat.zoom && cat.zoom.left > 1 && needs.energy > 0.12) {
+      // 가구 위에 올라섰으면 잠깐 서서 둘러본 뒤 뛰어내려 다시 달린다
+      const pause = zoomPause(cat.walk.dest, rng)
+      if (pause) return { ...doing(here, 'sit', pause), zoom: { ...cat.zoom, left: cat.zoom.left - 1, perch: true } }
+      return zooming(here, cat.zoom.left - 1, cat.zoom.from, rng, cat.zoom.wide)
+    }
     let then = cat.walk.then
     let ms = cat.walk.thenFor
     if (then === 'eat') {
@@ -452,6 +489,11 @@ function next(cat: Cat, t: number): Cat {
   }
 
   const base = fresh(cat, t, seed)
+  // 우다다 중 잠깐 멈췄다: 다시 달린다
+  if (cat.zoom?.perch && cat.act === 'sit') {
+    if (needs.energy > 0.12) return zooming(base, cat.zoom.left, cat.zoom.from, rng, cat.zoom.wide)
+    return doing(base, 'sit', between(rng, 12, 25) * SEC)
+  }
   const e = liveliness(slot, needs)
   if (cat.picnic) return picnicNext(base, cat, t, rng)
   const hungry = needs.food < 0.3

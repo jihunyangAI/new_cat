@@ -3,7 +3,7 @@
 import './style.css'
 import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
 import { createClockTower } from './clockTower'
-import { createShaikha, shaikhaAt } from './shaikha'
+import { FLOOR_Y as SHAIKHA_FLOOR, HEIGHT as SHAIKHA_H, createShaikha, shaikhaAt } from './shaikha'
 import { createHouseCat } from './houseCat'
 import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
@@ -34,6 +34,8 @@ import {
   tubPlace,
   walkTo,
   whereNow,
+  setPicnicSpan,
+  getPicnicSpan,
   type Cat,
   type Needs,
   type Toy,
@@ -599,7 +601,9 @@ function panTo(y: number) {
 function callTo(e: PointerEvent) {
   const p = boardPoint(e)
   if (p.fy < 0.58) return
-  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(0.8, Math.max(0.2, p.fx)), y: Math.min(0.9, Math.max(0.62, p.fy)) })
+  // 풀밭에서는 화면에 보이는 풀밭 어디로든 부를 수 있다
+  const [lo, hi] = viewRoom === PICNIC ? getPicnicSpan() : [0.2, 0.8]
+  const r = call(cat, gameNow(), { room: viewRoom, x: Math.min(hi, Math.max(lo, p.fx)), y: Math.min(0.9, Math.max(viewRoom === PICNIC ? 0.67 : 0.62, p.fy)) })
   cat = r.cat
   if (r.reply === 'woke') woke()
   ping.style.left = `${p.x}px`
@@ -887,9 +891,15 @@ function placeRoom() {
   const boardW = out ? (imgH * 9) / 16 : viewW
   roomBoard.style.width = out ? `${boardW}px` : ''
   roomBoard.style.left = out ? `${(viewW - boardW) / 2}px` : ''
-  const top = Math.min(0, Math.max(viewH - imgH, viewH / 2 - focusY * imgH))
+  const SHAIKHA_HEAD = SHAIKHA_FLOOR - SHAIKHA_H
+  let top = Math.min(0, Math.max(viewH - imgH, viewH / 2 - focusY * imgH))
+  // 소풍: 넓고 낮은 화면(가로로 든 휴대폰)에서 아래로 밀다가 샤이카의 머리가 화면 위로 잘리지 않게
+  if (out) top = Math.max(top, Math.min(0, -(SHAIKHA_HEAD - 0.03) * imgH))
   roomBoard.style.transform = `translateY(${top}px)`
+  const boardLeft = (viewW - boardW) / 2
   if (out) {
+    const margin = (0.06 * viewW) / boardW
+    setPicnicSpan(Math.max(-0.85, -boardLeft / boardW + margin), Math.min(1.85, (viewW - boardLeft) / boardW - margin))
     meadow.style.width = `${(imgH * 16) / 9}px`
     meadow.style.height = `${imgH}px`
     meadow.style.left = `${(viewW - (imgH * 16) / 9) / 2}px`
@@ -901,7 +911,9 @@ function placeRoom() {
       butterflies.resize(viewW, viewH)
     }
   }
-  roomCat.resize(boardW, imgH)
+  // 소풍에서는 진주 캔버스를 화면 폭 전체로 넓혀 가운데 9:16 밖의 풀밭에서도 달릴 수 있게 한다
+  if (out) roomCat.resize(boardW, imgH, viewW, boardLeft)
+  else roomCat.resize(boardW, imgH)
   fx.resize(boardW, imgH)
 }
 

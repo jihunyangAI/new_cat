@@ -273,6 +273,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let warmed = false
   let imgW = 1
   let imgH = 1
+  /** 캔버스가 방 그림보다 넓을 때 (소풍: 가운데 9:16 밖의 풀밭까지) 캔버스 폭과 방 그림의 왼쪽 끝 자리 (CSS px) */
+  let canvasW = 1
+  let offX = 0
 
   function freeVideo(): HTMLVideoElement {
     const free = videos.find((v) => v !== cur?.video && v !== prev?.p.video && v !== pending?.video && v !== prepared?.video)
@@ -456,10 +459,14 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
   let lag: { x: number; y: number; size: number } | null = null
 
   /** 방 그림의 크기가 바뀌었을 때 (CSS px) */
-  function resize(w: number, h: number) {
+  function resize(w: number, h: number, cw = w, ox = 0) {
     imgW = w
     imgH = h
-    renderer?.resize(w, h)
+    canvasW = cw
+    offX = ox
+    canvas.style.left = ox ? `${-ox}px` : ''
+    canvas.style.width = cw !== w ? `${cw}px` : ''
+    renderer?.resize(cw, h)
   }
 
   let slotNow: LightSlot = 'day'
@@ -511,7 +518,9 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       }
     }
     next.className = canvas.className
-    r.resize(imgW, imgH)
+    next.style.left = canvas.style.left
+    next.style.width = canvas.style.width
+    r.resize(canvasW, imgH)
     r.setTint(TINT[slotNow])
     canvas.replaceWith(next)
     canvas = next
@@ -713,6 +722,10 @@ export function createRoomCat(canvas: HTMLCanvasElement, videoHolder: HTMLElemen
       layers.push({ video: prev.p.video, rect: rectFor(prev.p), opacity, flip: prev.p.flip, tilt: prev.p.tilt, pivot: footOf(prev.p) })
     }
     if (cur) layers.push({ video: cur.video, rect: rectFor(cur), opacity: prev ? Math.min(1, fadeIn * 2) : fadeIn, flip: cur.flip, tilt: cur.tilt, pivot: footOf(cur) })
+    if (offX) for (const l of layers) {
+      l.rect = { ...l.rect, x: l.rect.x + offX }
+      l.pivot = { ...l.pivot, x: l.pivot.x + offX }
+    }
     renderer.draw(layers)
     catRect = cur && scene ? bodyRect(cur) : null
     if (!cur) {
