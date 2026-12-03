@@ -47,8 +47,6 @@ let viewRoom: RoomId = START_ROOM
 let slot: LightSlot | null = null
 /** 세로 화면에서 방 그림의 어느 높이를 가운데에 둘지 (0 위 ~ 1 아래). 진주가 보이면 진주를 따라간다 */
 const FOCUS_EMPTY = 0.68
-/** 진주가 없는 옥상에서는 시계탑을 보여 준다 */
-const FOCUS_TOWER = 0.26
 let focusY = FOCUS_EMPTY
 /** 손으로 방을 밀어 본 뒤 이때(화면 시각)까지는 진주를 따라가지 않고 그 자리를 보여 준다 */
 let panUntil = 0
@@ -127,8 +125,6 @@ const roomImg = el('img', 'room-img is-top', roomBoard)
 roomImg.alt = ''
 roomImg.draggable = false
 roomImg.addEventListener('load', () => roomImg.classList.remove('is-loading'))
-// 옥상 시계탑 (진주 뒤)
-const roomTower = createClockTower(roomBoard, 'room-tower')
 const roomCanvas = el('canvas', 'room-canvas', roomBoard)
 // 진주 앞을 가리는 물건 (욕조 앞벽): 방 그림을 그 모양으로 오려 진주 위에 한 번 더 그린다
 const roomFront = el('img', 'room-img room-front', roomBoard)
@@ -747,7 +743,7 @@ function tick(ts: number) {
       follow = true
     }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug() }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
-  const want = pos ? pos.y - pos.size * 0.45 : viewRoom === 'r9' ? FOCUS_TOWER : FOCUS_EMPTY
+  const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (ts > panUntil && Math.abs(want - focusY) > 0.002) {
     focusY += (want - focusY) * 0.06
     placeRoom()
@@ -797,7 +793,6 @@ function drawRoom() {
       roomFront.hidden = true
     }
   }
-  roomTower.layer.classList.toggle('is-on', viewRoom === 'r9')
   roomTag.textContent = ROOMS[viewRoom].name[getLang()]
   for (const [id, b] of roomButtons) {
     b.classList.toggle('is-viewing', id === viewRoom)
@@ -831,7 +826,7 @@ function drawClock() {
 }
 
 function drawTowers() {
-  for (const tower of [roomTower, houseTower]) tower.draw(gameNow(), getLang())
+  houseTower.draw(gameNow(), getLang())
 }
 
 function drawTexts() {

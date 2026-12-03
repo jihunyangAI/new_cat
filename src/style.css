@@ -569,11 +569,10 @@ body {
 .tool[data-tool='brush']::after {
   width: 64px;
   height: 62px;
-  /* 그림은 솔이 위를 보고 누워 있다. 위아래로 뒤집어 솔이 진주 쪽(아래)을 향하게 하고,
+  /* 솔은 왼쪽 위, 손잡이는 오른쪽 아래로 내려온다 (손에 쥔 모양).
      솔 한가운데가 손가락이나 마우스 끝에 오게 놓는다 */
   left: -21px;
-  top: -42px;
-  transform: scaleY(-1);
+  top: -17px;
   background-image: url(/assets/ui/brush.png);
 }
 
@@ -737,17 +736,6 @@ body {
   transition: opacity 0.35s ease;
 }
 
-/* 난간과 꽃 뒤에 선다 (tools/build_tower.py) */
-.room-tower {
-  opacity: 0;
-  -webkit-mask: url(/assets/bg/r9-tower.webp) 0 0 / 100% 100%;
-  mask: url(/assets/bg/r9-tower.webp) 0 0 / 100% 100%;
-}
-
-.room-tower.is-on {
-  opacity: 1;
-}
-
 /* 2층 지붕 난간 뒤 */
 .house-tower {
   clip-path: inset(0 0 73.6% 0);
@@ -756,12 +744,6 @@ body {
 .tower {
   position: absolute;
   aspect-ratio: 802 / 2647;
-}
-
-.room-tower .tower {
-  left: 25%;
-  top: 3%;
-  width: 34%;
 }
 
 .house-tower .tower {

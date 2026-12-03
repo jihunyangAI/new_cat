@@ -1,5 +1,5 @@
 // 옥상 시계탑: 그린 탑 그림(public/assets/tower.webp) 위에 움직이는 바늘과 바레인 날짜를 얹는다.
-// 방 화면(옥상)과 집 화면에 하나씩 있다. 좌표는 탑 그림 802 x 2647 기준 (tools/build_tower.py의 CROP).
+// 집 화면에만 있다 (방 화면 옥상에서는 풍경을 가려 뺐다). 좌표는 탑 그림 802 x 2647 기준 (tools/build_tower.py의 CROP).
 
 import type { Lang } from './i18n'
 import { BAHRAIN_UTC_OFFSET_MINUTES } from './time'
