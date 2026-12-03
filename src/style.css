@@ -569,10 +569,11 @@ body {
 .tool[data-tool='brush']::after {
   width: 64px;
   height: 62px;
-  /* 솔은 왼쪽 위, 손잡이는 오른쪽 아래로 내려온다 (손에 쥔 모양).
+  /* 그림은 솔이 위를 보고 누워 있다. 위아래로 뒤집어 솔이 진주 쪽(아래)을 향하게 하고,
      솔 한가운데가 손가락이나 마우스 끝에 오게 놓는다 */
   left: -21px;
-  top: -17px;
+  top: -42px;
+  transform: scaleY(-1);
   background-image: url(/assets/ui/brush.png);
 }
 
