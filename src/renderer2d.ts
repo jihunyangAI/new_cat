@@ -21,7 +21,11 @@ export class Canvas2DRenderer implements RoomRenderer {
   private tint: [number, number, number] = [1, 1, 1]
   private dpr = 1
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /** plain: 털 가장자리를 어둡게 다듬지 않는다 (renderer.ts와 같다) */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private plain = false,
+  ) {
     const g = canvas.getContext('2d')
     const wg = this.work.getContext('2d', { willReadFrequently: true })
     if (!g || !wg) throw new Error('canvas not available')
@@ -93,7 +97,7 @@ export class Canvas2DRenderer implements RoomRenderer {
         if (y > 0) m = Math.min(m, src[base + i - w * 4])
         if (y < h - 1) m = Math.min(m, src[base + i + w * 4])
         const t = Math.min(1, Math.max(0, (a / 255 - 0.3) / 0.67))
-        const cap = a * (0.28 + 0.72 * t * t * (3 - 2 * t))
+        const cap = this.plain ? 255 : a * (0.28 + 0.72 * t * t * (3 - 2 * t))
         const k = 255 / a
         out[i] = Math.min(src[i], cap) * k * tr
         out[i + 1] = Math.min(src[i + 1], cap) * k * tg

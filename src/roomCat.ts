@@ -14,7 +14,7 @@ import { HOP_MS, walkPhase, whereNow } from './sim'
 import type { LightSlot } from './time'
 
 /** 시간대별 진주 색감 (배경 조명에 맞춤) */
-const TINT: Record<LightSlot, [number, number, number]> = {
+export const TINT: Record<LightSlot, [number, number, number]> = {
   morning: [1.06, 0.97, 0.88],
   day: [1, 1, 1],
   sunset: [1.1, 0.88, 0.78],

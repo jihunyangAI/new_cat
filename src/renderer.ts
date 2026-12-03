@@ -50,6 +50,7 @@ uniform float uOpacity;
 uniform vec3 uTint;
 uniform float uHalfPx;
 uniform vec2 uTexel;
+uniform float uPlain;
 varying vec2 vUv;
 void main() {
   float v = clamp(vUv.y * 0.5, 0.0, 0.5 - uHalfPx);
@@ -60,9 +61,10 @@ void main() {
   float m = min(min(texture2D(uTex, ap + vec2(uTexel.x * 1.5, 0.0)).r, texture2D(uTex, ap - vec2(uTexel.x * 1.5, 0.0)).r),
                 min(texture2D(uTex, ap + vec2(0.0, uTexel.y * 1.5)).r, texture2D(uTex, ap - vec2(0.0, uTexel.y * 1.5)).r));
   float a2 = min(a, m);
-  // 반투명 테두리는 털 색(어두운 색)만 남긴다. 불투명한 소품 안쪽은 그대로.
+  // 반투명 테두리는 털 색(어두운 색)만 남긴다. 불투명한 소품 안쪽은 그대로. (사람(plain)은 그대로 둔다)
   float cap = a * mix(0.28, 1.0, smoothstep(0.3, 0.97, a));
-  c = min(c, vec3(cap)) * (a2 / max(a, 0.001)) * uTint;
+  if (uPlain < 0.5) c = min(c, vec3(cap));
+  c = c * (a2 / max(a, 0.001)) * uTint;
   gl_FragColor = vec4(c, a2) * uOpacity;
 }`
 
@@ -95,7 +97,11 @@ export class AlphaRenderer implements RoomRenderer {
   private tint: [number, number, number] = [1, 1, 1]
   private dpr = 1
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /** plain: 털 가장자리를 어둡게 다듬지 않는다 (소풍의 사람처럼 밝은 색 가장자리가 있는 영상) */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    plain = false,
+  ) {
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: false })
     if (!gl) throw new Error('WebGL not available')
     this.gl = gl
@@ -121,6 +127,7 @@ export class AlphaRenderer implements RoomRenderer {
     this.uHalfPx = gl.getUniformLocation(prog, 'uHalfPx')!
     this.uTexel = gl.getUniformLocation(prog, 'uTexel')!
     gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0)
+    gl.uniform1f(gl.getUniformLocation(prog, 'uPlain'), plain ? 1 : 0)
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)

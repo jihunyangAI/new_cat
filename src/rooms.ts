@@ -140,7 +140,8 @@ export const ROOMS: Record<RoomId, Room> = {
   r11: {
     id: 'r11', name: { ko: '소풍', en: 'Picnic', ar: 'كشتة' }, row: 2, rect: rect(0, 1024, 0, 1024),
     floor: [0.55, 0.9],
-    spots: [{ id: 'mat', x: 0.46, y: 0.635, size: 0.15, surface: 'soft' }, { id: 'mat-l', x: 0.26, y: 0.64, size: 0.15, surface: 'soft' }, { id: 'grass-l', x: 0.3, y: 0.76, size: 0.185, surface: 'floor' }, { id: 'grass-r', x: 0.7, y: 0.79, size: 0.2, surface: 'floor' }, { id: 'grass-f', x: 0.5, y: 0.87, size: 0.23, surface: 'floor' }],
+    // 돗자리 자리는 앞쪽 가장자리: 가운데에는 샤이카가 눕는다 (shaikha.ts)
+    spots: [{ id: 'mat', x: 0.64, y: 0.655, size: 0.15, surface: 'soft' }, { id: 'mat-l', x: 0.3, y: 0.655, size: 0.15, surface: 'soft' }, { id: 'grass-l', x: 0.3, y: 0.76, size: 0.185, surface: 'floor' }, { id: 'grass-r', x: 0.7, y: 0.79, size: 0.2, surface: 'floor' }, { id: 'grass-f', x: 0.5, y: 0.87, size: 0.23, surface: 'floor' }],
   },
 }
 

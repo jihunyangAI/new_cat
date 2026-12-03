@@ -3,6 +3,7 @@
 import './style.css'
 import { LANGS, dirOf, getLang, onLang, setLang, t } from './i18n'
 import { createClockTower } from './clockTower'
+import { createShaikha, shaikhaAt } from './shaikha'
 import { createHouseCat } from './houseCat'
 import { createRoomCat } from './roomCat'
 import { Ambience, ClipSounds } from './cues'
@@ -116,6 +117,10 @@ const roomView = el('section', 'room-view', stage)
 const meadow = el('img', 'meadow', roomView)
 meadow.alt = ''
 meadow.draggable = false
+// 소풍의 샤이카: 풀밭 위, 진주 뒤 (shaikha.ts)
+const shaikhaShadow = el('div', 'shaikha-shadow', roomView)
+shaikhaShadow.hidden = true
+const shaikhaCanvas = el('canvas', 'shaikha-canvas', roomView)
 // 방 그림과 진주를 함께 움직이는 판 (세로 화면에서는 위아래로 밀어 진주 주변을 보여 준다)
 const roomBoard = el('div', 'room-board', roomView)
 // 방이 바뀔 때 앞 방 그림을 밑에 깔아 두고 새 그림을 그 위에 서서히 올린다
@@ -141,6 +146,9 @@ const butterflies = createButterflies(butterflyCanvas)
 const videoHolder = el('div', 'video-holder', app)
 videoHolder.setAttribute('aria-hidden', 'true')
 const roomCat = createRoomCat(roomCanvas, videoHolder)
+const shaikha = createShaikha(shaikhaCanvas, shaikhaShadow, videoHolder)
+/** 풀밭 그림이 화면(방 칸)에 놓인 자리 (CSS px) */
+const meadowAt = { x: 0, y: 0, w: 1, h: 1 }
 
 // 소리: 방 화면에 나온 클립의 소리, 집 안 소리
 const clipSounds = new ClipSounds()
@@ -740,6 +748,7 @@ function tick(ts: number) {
     const v = roomView.getBoundingClientRect()
     butterflies.draw(ts, slot, b && { x: b.x + at.left - v.left, y: b.y + at.top - v.top, w: b.w, h: b.h }, cat.act === 'play')
   }
+  shaikha.draw(viewRoom === PICNIC && cat.picnic && slot ? shaikhaAt(cat.picnic.since, now) : null, meadowAt, slot ?? 'day')
   // 확인용 주소로 열었을 때: 움직임을 밖에서 기록할 수 있게 지금 상태를 내놓는다
   if (debugRun) (window as unknown as { __pearl: unknown }).__pearl = {
     // 확인용: 진주를 그 방의 그 자리로 걸어가게 한다
@@ -756,7 +765,7 @@ function tick(ts: number) {
     go: (room: RoomId, x: number, y: number, spot?: string) => {
       cat = walkTo(cat, gameNow(), { room, x, y, spot })
       follow = true
-    }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug() }
+    }, act: cat.act, walking: !!cat.walk, room: w.room, view: viewRoom, u: w.u, v: w.v, body: roomCat.body(), clip: document.querySelector<HTMLElement>('.room-canvas')!.dataset.clip, dbg: roomCat.debug(), shaikha: cat.picnic ? shaikhaAt(cat.picnic.since, now) : null }
   // 세로 화면: 진주의 몸 가운데쯤을 화면 가운데로 천천히 옮긴다
   const want = pos ? pos.y - pos.size * 0.45 : FOCUS_EMPTY
   if (ts > panUntil && Math.abs(want - focusY) > 0.002) {
@@ -885,6 +894,8 @@ function placeRoom() {
     meadow.style.height = `${imgH}px`
     meadow.style.left = `${(viewW - (imgH * 16) / 9) / 2}px`
     meadow.style.transform = `translateY(${top}px)`
+    Object.assign(meadowAt, { x: (viewW - (imgH * 16) / 9) / 2, y: top, w: (imgH * 16) / 9, h: imgH })
+    shaikha.resize(viewW, viewH)
     if (lastButterfly !== `${viewW}x${viewH}`) {
       lastButterfly = `${viewW}x${viewH}`
       butterflies.resize(viewW, viewH)
